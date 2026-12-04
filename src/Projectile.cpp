@@ -1,0 +1,55 @@
+#include "Projectile.h"
+#include "Constants.h"
+#include "RenderUtils.h"
+
+Projectile::Projectile(Vec2 startPos, Vec2 dir, ElementType elem, float dmg, float speed, bool isEnemyProj)
+    : GameObject(startPos, isEnemyProj ? 8.0f : Constants::PROJECTILE_RADIUS),
+      element(elem),
+      damage(dmg),
+      lifetime(isEnemyProj ? 3.2f : Constants::PROJECTILE_LIFETIME),
+      enemyOwned(isEnemyProj) {
+    Vec2 n = dir.normalized();
+    if (n.lengthSq() < 1e-4f) {
+        n = {1.0f, 0.0f};
+    }
+    vel = n * speed;
+    trail.push_back(startPos);
+}
+
+void Projectile::update(float dt) {
+    if (!alive) {
+        return;
+    }
+
+    trail.push_front(pos);
+    if (trail.size() > 7) {
+        trail.pop_back();
+    }
+
+    pos += vel * dt;
+    lifetime -= dt;
+
+    if (lifetime <= 0.0f ||
+        pos.x < -40.0f || pos.x > Constants::SCREEN_WIDTH + 40.0f ||
+        pos.y < -40.0f || pos.y > Constants::SCREEN_HEIGHT + 40.0f) {
+        alive = false;
+    }
+}
+
+void Projectile::render(SDL_Renderer* renderer) const {
+    SDL_Color col = enemyOwned ? SDL_Color{235, 65, 165, 255} : getElementColor(element);
+
+    // Glowing trail
+    for (size_t i = 0; i < trail.size(); ++i) {
+        float t = 1.0f - (static_cast<float>(i) / static_cast<float>(trail.size()));
+        float r = radius * (0.35f + 0.55f * t);
+        Uint8 alpha = static_cast<Uint8>(130.0f * t);
+        RenderUtils::drawFilledCircle(renderer, trail[i], r, col, alpha);
+    }
+
+    // Outer glow + solid core + bright center
+    RenderUtils::drawFilledCircle(renderer, pos, radius + 4.0f, col, 75);
+    RenderUtils::drawFilledCircle(renderer, pos, radius, col, 245);
+    SDL_Color centerCol = enemyOwned ? SDL_Color{255, 220, 120, 255} : Constants::COLOR_WHITE;
+    RenderUtils::drawFilledCircle(renderer, pos, radius * 0.45f, centerCol, 235);
+}

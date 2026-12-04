@@ -1,0 +1,1772 @@
+#include "GameEngine.h"
+#include "Constants.h"
+#include "RenderUtils.h"
+
+#include <SDL_image.h>
+#include <algorithm>
+#include <cmath>
+#include <fstream>
+#include <iostream>
+#include <numeric>
+#include <string>
+
+GameEngine::GameEngine(const EngineConfig& cfg) : config(cfg) {}
+
+GameEngine::~GameEngine() {
+    shutdown();
+}
+
+bool GameEngine::init() {
+    if (config.headless) {
+        SDL_SetHint(SDL_HINT_VIDEODRIVER, "dummy");
+        SDL_SetHint(SDL_HINT_AUDIODRIVER, "dummy");
+    }
+
+    Uint32 sdlFlags = SDL_INIT_VIDEO | SDL_INIT_AUDIO;
+    if (SDL_Init(sdlFlags) != 0) {
+        std::cerr << "[Error] SDL_Init failed: " << SDL_GetError() << "\n";
+        return false;
+    }
+
+    Uint32 windowFlags = SDL_WINDOW_SHOWN | SDL_WINDOW_ALLOW_HIGHDPI | SDL_WINDOW_RESIZABLE;
+    if (config.headless) {
+        windowFlags = SDL_WINDOW_HIDDEN;
+    }
+
+    window = SDL_CreateWindow(
+        "AlchemiCore：吉伊討伐元素防衛戰",
+        SDL_WINDOWPOS_CENTERED,
+        SDL_WINDOWPOS_CENTERED,
+        Constants::SCREEN_WIDTH,
+        Constants::SCREEN_HEIGHT,
+        windowFlags
+    );
+    if (!window) {
+        std::cerr << "[Error] SDL_CreateWindow failed: " << SDL_GetError() << "\n";
+        return false;
+    }
+
+    Uint32 rendererFlags = config.headless
+        ? SDL_RENDERER_SOFTWARE
+        : (SDL_RENDERER_ACCELERATED | SDL_RENDERER_PRESENTVSYNC);
+
+    renderer = SDL_CreateRenderer(window, -1, rendererFlags);
+    if (!renderer) {
+        renderer = SDL_CreateRenderer(window, -1, SDL_RENDERER_SOFTWARE);
+    }
+    if (!renderer) {
+        std::cerr << "[Error] SDL_CreateRenderer failed: " << SDL_GetError() << "\n";
+        return false;
+    }
+
+    SDL_RenderSetLogicalSize(renderer, Constants::SCREEN_WIDTH, Constants::SCREEN_HEIGHT);
+    SDL_SetRenderDrawBlendMode(renderer, SDL_BLENDMODE_BLEND);
+
+    textureManager.init(renderer);
+    uiManager.init(config.headless);
+    audioManager.init(config.headless);
+    loadHighScore();
+    resetGame();
+
+    initialized = true;
+    running = true;
+    state = config.smokeTest ? GameState::PLAYING : GameState::MENU;
+    return true;
+}
+
+void GameEngine::loadHighScore() {
+    std::string path = "highscore.txt";
+    if (char* basePath = SDL_GetBasePath()) {
+        path = std::string(basePath) + "highscore.txt";
+        SDL_free(basePath);
+    }
+    std::ifstream in(path);
+    if (!in.is_open()) {
+        in.open("highscore.txt");
+    }
+    if (in.is_open()) {
+        int val = 0;
+        if (in >> val && val >= 0) {
+            highScore = val;
+        }
+    }
+}
+
+void GameEngine::saveHighScore() {
+    if (config.smokeTest) return;
+    std::string path = "highscore.txt";
+    if (char* basePath = SDL_GetBasePath()) {
+        path = std::string(basePath) + "highscore.txt";
+        SDL_free(basePath);
+    }
+    std::ofstream out(path);
+    if (!out.is_open()) {
+        out.open("highscore.txt");
+    }
+    if (out.is_open()) {
+        out << highScore << "\n";
+    }
+}
+
+void GameEngine::checkAndRecordHighScore() {
+    if (score > highScore) {
+        highScore = score;
+        isNewRecord = true;
+        saveHighScore();
+    }
+}
+
+void GameEngine::saveScreenshotIfRequested(const std::string& filename) {
+    if (config.captureDir.empty() || !renderer) return;
+    SDL_Surface* shot = SDL_CreateRGBSurfaceWithFormat(
+        0, Constants::SCREEN_WIDTH, Constants::SCREEN_HEIGHT, 32, SDL_PIXELFORMAT_ARGB8888);
+    if (!shot) return;
+    if (SDL_RenderReadPixels(renderer, nullptr, SDL_PIXELFORMAT_ARGB8888, shot->pixels, shot->pitch) == 0) {
+        std::string fullPath = config.captureDir + "/" + filename;
+        IMG_SavePNG(shot, fullPath.c_str());
+    }
+    SDL_FreeSurface(shot);
+}
+
+void GameEngine::addScreenShake(float intensity, float duration) {
+    shakeIntensity = std::max(shakeIntensity, intensity);
+    shakeTimer = std::max(shakeTimer, duration);
+}
+
+void GameEngine::openShop(bool isBetweenWaves) {
+    shopBetweenWaves = isBetweenWaves;
+    shopSellMode = false;
+    mouseLeftDown = false;
+    if (isBetweenWaves) {
+        int bonus = 8 * waveManager.getCurrentWave();
+        shopManager.addGold(bonus);
+        shopStatusMsg = "波次獎金 +" + std::to_string(bonus) + " G！";
+    } else {
+        shopStatusMsg = "按 [S] 可賣出舊裝備湊錢，[X] 秒賣保命裝";
+    }
+    state = GameState::SHOP;
+}
+
+void GameEngine::closeShop() {
+    shopStatusMsg.clear();
+    shopSellMode = false;
+    if (shopBetweenWaves) {
+        shopBetweenWaves = false;
+        waveManager.startWave(waveManager.getCurrentWave() + 1);
+    }
+    state = GameState::PLAYING;
+    syncBgm();
+}
+
+void GameEngine::buyOrSellShopItem(int slotIndex) {
+    std::string msg;
+    if (shopSellMode) {
+        if (shopManager.trySellStandard(slotIndex, player, msg)) {
+            audioManager.playSfx("coin");
+        } else {
+            audioManager.playSfx("hit");
+        }
+    } else {
+        if (shopManager.tryPurchase(slotIndex, player, reactor, msg)) {
+            audioManager.playSfx("buy");
+        } else {
+            audioManager.playSfx("hit");
+        }
+    }
+    shopStatusMsg = msg;
+}
+
+void GameEngine::buyClutchItem(int clutchIndex) {
+    std::string msg;
+    if (shopManager.tryBuyClutchGear(clutchIndex, msg)) {
+        audioManager.playSfx("buy");
+    } else {
+        audioManager.playSfx("hit");
+    }
+    shopStatusMsg = msg;
+}
+
+void GameEngine::sellClutchItem() {
+    std::string msg;
+    if (shopManager.sellClutchGear(msg)) {
+        audioManager.playSfx("coin");
+    } else {
+        audioManager.playSfx("hit");
+    }
+    shopStatusMsg = msg;
+}
+
+void GameEngine::fireSingleShot() {
+    size_t before = pendingProjectiles.size();
+    if (player.tryFire(pendingProjectiles)) {
+        audioManager.playSfx("shoot");
+        projectilesSpawned += static_cast<int>(pendingProjectiles.size() - before);
+    }
+}
+
+void GameEngine::tryActivateStasis() {
+    if (shopManager.getReadyClutchGear() != ClutchGearId::STASIS_SHIELD) {
+        return;
+    }
+    if (player.activateStasis(2.0f)) {
+        // Stasis protects BOTH Hero AND ReactorCore for 2.0s!
+        reactor.activateShield(2.0f);
+        shopManager.triggerClutchCooldown(ClutchGearId::STASIS_SHIELD);
+        audioManager.playSfx("ult");
+        particles.spawnShockwave(player.getPos(), 95.0f, {255, 220, 80, 255}, Constants::COLOR_REACTOR, 0.35f);
+        particles.spawnShockwave(reactor.getPos(), 95.0f, {255, 220, 80, 255}, Constants::COLOR_REACTOR, 0.35f);
+        particles.spawnFloatingText(player.getPos() + Vec2{0.0f, -28.0f}, "凝時屏障！英雄+主堡2秒無敵！", {255, 225, 85, 255}, 2, 1.0f);
+    }
+}
+
+void GameEngine::applyReactorDamage(float dmg) {
+    if (dmg <= 0.0f || reactor.hasShield() || reactor.isDestroyed()) return;
+
+    float hpBefore = reactor.getHp();
+    if (hpBefore - dmg <= 0.0f) {
+        ClutchGearId readyGear = shopManager.getReadyClutchGear();
+        if (readyGear == ClutchGearId::REVIVE_ARMOR) {
+            shopManager.triggerClutchCooldown(ClutchGearId::REVIVE_ARMOR);
+            reactor.heal(reactor.getMaxHp() * 0.50f);
+            reactor.activateShield(2.0f);
+            audioManager.playSfx("ult");
+            addScreenShake(7.5f, 0.24f);
+            particles.spawnShockwave(reactor.getPos(), 210.0f, {255, 215, 75, 255}, Constants::COLOR_ACID, 0.45f);
+            particles.spawnFloatingText(reactor.getPos() + Vec2{0.0f, -45.0f}, "主堡賢者護符觸發！2秒無敵！", {255, 225, 85, 255}, 2, 1.3f);
+            for (auto& e : enemies) {
+                if (!e || !e->isAlive()) continue;
+                if (Vec2::distSq(reactor.getPos(), e->getPos()) <= 230.0f * 230.0f) {
+                    Vec2 dir = (e->getPos() - reactor.getPos()).normalized();
+                    if (dir.lengthSq() < 1e-4f) dir = {1.0f, 0.0f};
+                    e->applyKnockback(dir * 380.0f);
+                }
+            }
+            return;
+        }
+        if (readyGear == ClutchGearId::DEATH_DEFIANCE) {
+            // Preserve exact pre-hit HP + 1.5s invulnerability!
+            shopManager.triggerClutchCooldown(ClutchGearId::DEATH_DEFIANCE);
+            reactor.activateShield(1.5f);
+            audioManager.playSfx("ult");
+            addScreenShake(6.5f, 0.20f);
+            particles.spawnShockwave(reactor.getPos(), 160.0f, {255, 110, 135, 255}, Constants::COLOR_ELECTRIC, 0.40f);
+            particles.spawnFloatingText(reactor.getPos() + Vec2{0.0f, -45.0f}, "主堡免死結晶！保留原血無敵1.5秒！", {255, 125, 145, 255}, 2, 1.2f);
+            return;
+        }
+    }
+
+    reactor.takeDamage(dmg);
+    audioManager.playSfx("hit");
+    addScreenShake(5.5f, 0.18f);
+}
+
+void GameEngine::applyPlayerDamage(float dmg) {
+    if (dmg <= 0.0f || !player.isAlive()) return;
+    ClutchGearId readyGear = shopManager.getReadyClutchGear();
+    bool triggered = false;
+    DamageOutcome outcome = player.takeDamage(dmg, readyGear, triggered);
+
+    if (outcome == DamageOutcome::IGNORED) return;
+
+    if (outcome == DamageOutcome::DAMAGED) {
+        audioManager.playSfx("hit");
+        addScreenShake(5.5f, 0.16f);
+        particles.spawnBurst(player.getPos(), 10, Constants::COLOR_DANGER, 60.0f, 180.0f, 0.20f, 0.40f, 4.0f);
+        particles.spawnFloatingText(player.getPos() + Vec2{0.0f, -20.0f},
+                                    "-" + std::to_string(static_cast<int>(std::round(dmg))),
+                                    Constants::COLOR_DANGER, 2, 0.70f);
+    } else if (outcome == DamageOutcome::TRIGGERED_REVIVE) {
+        shopManager.triggerClutchCooldown(ClutchGearId::REVIVE_ARMOR);
+        audioManager.playSfx("ult");
+        addScreenShake(7.0f, 0.22f);
+        particles.spawnShockwave(player.getPos(), 140.0f, {255, 215, 75, 255}, Constants::COLOR_ACID, 0.45f);
+        particles.spawnFloatingText(player.getPos() + Vec2{0.0f, -32.0f}, "賢者護符觸發！按[B]可秒換裝！", {255, 225, 85, 255}, 2, 1.4f);
+    } else if (outcome == DamageOutcome::TRIGGERED_UNDYING) {
+        shopManager.triggerClutchCooldown(ClutchGearId::DEATH_DEFIANCE);
+        audioManager.playSfx("ult");
+        addScreenShake(6.5f, 0.20f);
+        particles.spawnShockwave(player.getPos(), 130.0f, {255, 110, 135, 255}, Constants::COLOR_ELECTRIC, 0.40f);
+        particles.spawnFloatingText(player.getPos() + Vec2{0.0f, -32.0f}, "免死結晶！保留原血無敵1.5秒！", {255, 125, 145, 255}, 2, 1.2f);
+    } else if (outcome == DamageOutcome::DIED) {
+        checkAndRecordHighScore();
+        audioManager.stopBgm();
+        audioManager.playSfx("gameover");
+        state = GameState::GAME_OVER;
+        mouseLeftDown = false;
+    }
+}
+
+void GameEngine::advanceToNextChapter() {
+    int nextChap = waveManager.getCurrentChapter() + 1;
+    projectiles.clear();
+    pendingProjectiles.clear();
+    enemies.clear();
+    pendingEnemies.clear();
+    powerUps.clear();
+    pendingPowerUps.clear();
+    particles.clear();
+    reactor.heal(reactor.getMaxHp());
+    player.heal(player.getMaxHp());
+    hazardSpawnTimer = 3.5f;
+    waveManager.startChapter(nextChap);
+    state = GameState::PLAYING;
+    syncBgm();
+}
+
+void GameEngine::syncBgm() {
+    if (state == GameState::PLAYING || state == GameState::SHOP) {
+        audioManager.playBgm(waveManager.isBossWave() ? "boss" : "battle");
+    } else if (state == GameState::DUEL_PLAYING) {
+        bool criticalTower = (duelManager.getBlueTower().hp < 260.0f) || (duelManager.getRedTower().hp < 260.0f);
+        audioManager.playBgm(criticalTower ? "boss" : "battle");
+    } else if (state == GameState::GAME_OVER || state == GameState::VICTORY ||
+               state == GameState::DUEL_OVER || state == GameState::MENU) {
+        audioManager.stopBgm();
+    }
+}
+
+void GameEngine::setDuelMode(DuelMode mode) {
+    duelMode = mode;
+    if (mode == DuelMode::NET_HOST) {
+        SDL_StopTextInput();
+        networkManager.startHost();
+    } else if (mode == DuelMode::NET_CLIENT) {
+        networkManager.startClientDiscovery();
+        SDL_StartTextInput();
+    } else {
+        SDL_StopTextInput();
+        networkManager.disconnect();
+    }
+}
+
+void GameEngine::startDuelMatch() {
+    if (duelMode == DuelMode::NET_HOST && !config.smokeTest) {
+        if (!networkManager.isConnected()) {
+            audioManager.playSfx("hit");
+            return;
+        }
+        ++netMatchSeq;
+        duelP2Char = networkManager.getLobbyState().clientChar;
+        networkManager.sendLobbyState(duelP1Char, duelP2Char, true, netMatchSeq);
+    }
+    pausedFromDuel = false;
+    mouseLeftDown = false;
+    clientQueuedInput = NetInputPacket{};
+    SDL_StopTextInput();
+    duelManager.startMatch(duelP1Char, duelP2Char, duelMode);
+    state = GameState::DUEL_PLAYING;
+    syncBgm();
+}
+
+void GameEngine::startNewRun(CharacterId charId) {
+    pausedFromDuel = false;
+    selectedCharacter = charId;
+    player.setCharacter(charId);
+    resetGame();
+    state = GameState::PLAYING;
+    syncBgm();
+}
+
+void GameEngine::triggerCharacterSkill() {
+    if (!player.canUseSkill()) {
+        return;
+    }
+    player.consumeSkillCooldown();
+    const CharacterProfile& prof = player.getProfile();
+    const Vec2 pPos = player.getPos();
+
+    // Launch Anime Cut-in Banner + 60ms Hit-Stop + Dramatic Ultimate SFX!
+    ultCutIn.active = true;
+    ultCutIn.maxDuration = 0.72f;
+    ultCutIn.timer = ultCutIn.maxDuration;
+    ultCutIn.spriteKey = prof.spriteKey;
+    ultCutIn.charName = prof.name;
+    ultCutIn.skillLine = prof.skillDesc;
+    ultCutIn.accentColor = prof.accentColor;
+    hitStopTimer = 0.06f;
+    audioManager.playSfx("ult");
+
+    switch (prof.id) {
+        case CharacterId::CHIIKAWA: {
+            const float radius = 195.0f * player.getReactionRadiusMult();
+            const float dmg = 44.0f * player.getDamageMult();
+            reactor.heal(10.0f);
+            particles.spawnShockwave(pPos, radius, prof.accentColor, Constants::COLOR_FIRE, 0.38f);
+            particles.spawnBurst(pPos, 20, prof.accentColor, 100.0f, 290.0f, 0.25f, 0.55f, 4.5f);
+            particles.spawnFloatingText(pPos + Vec2{0.0f, -28.0f}, "震退！核心 +10HP", prof.accentColor, 2, 0.95f);
+            addScreenShake(6.5f, 0.20f);
+            audioManager.playSfx("combust");
+
+            for (auto& e : enemies) {
+                if (!e || !e->isAlive()) continue;
+                float rSum = radius + e->getRadius();
+                if (Vec2::distSq(pPos, e->getPos()) <= rSum * rSum) {
+                    Vec2 dir = (e->getPos() - pPos).normalized();
+                    if (dir.lengthSq() < 1e-4f) dir = {1.0f, 0.0f};
+                    e->applyKnockback(dir * 320.0f);
+                    e->applyElement(ElementType::FIRE);
+                    if (e->takeDamage(dmg, true)) {
+                        score += e->getScoreValue() * 2;
+                        shopManager.addGold(e->getGoldValue());
+                    }
+                }
+            }
+            break;
+        }
+        case CharacterId::HACHIWARE: {
+            const float radius = 185.0f * player.getReactionRadiusMult();
+            const float dmg = 42.0f * player.getDamageMult();
+            particles.spawnSteamCloud(pPos, radius, 3.8f);
+            particles.spawnShockwave(pPos, radius, prof.accentColor, Constants::COLOR_REACTOR, 0.36f);
+            particles.spawnBurst(pPos, 18, Constants::COLOR_WATER, 80.0f, 240.0f, 0.22f, 0.50f, 4.0f);
+            particles.spawnFloatingText(pPos + Vec2{0.0f, -28.0f}, "水波減速！", prof.accentColor, 2, 0.95f);
+            addScreenShake(5.0f, 0.16f);
+            audioManager.playSfx("steam");
+
+            for (auto& e : enemies) {
+                if (!e || !e->isAlive()) continue;
+                float rSum = radius + e->getRadius();
+                if (Vec2::distSq(pPos, e->getPos()) <= rSum * rSum) {
+                    e->applySlow(2.5f);
+                    e->applyElement(ElementType::WATER);
+                    if (e->takeDamage(dmg, true)) {
+                        score += e->getScoreValue() * 2;
+                        shopManager.addGold(e->getGoldValue());
+                    }
+                }
+            }
+            break;
+        }
+        case CharacterId::USAGI: {
+            const Vec2 oldPos = pPos;
+            const Vec2 aim = player.getAimDir();
+            player.teleportClamped(oldPos + aim * 225.0f);
+            const Vec2 newPos = player.getPos();
+
+            particles.spawnLaserBeam(oldPos, newPos, Constants::COLOR_ELECTRIC, 0.30f);
+            particles.spawnShockwave(newPos, 145.0f, Constants::COLOR_ELECTRIC, Constants::COLOR_FIRE, 0.35f);
+            particles.spawnBurst(newPos, 22, Constants::COLOR_ELECTRIC, 90.0f, 290.0f, 0.22f, 0.50f, 4.2f);
+            particles.spawnFloatingText(newPos + Vec2{0.0f, -28.0f}, "呀哈！", Constants::COLOR_ELECTRIC, 2, 0.95f);
+            addScreenShake(7.5f, 0.22f);
+            audioManager.playSfx("electro");
+
+            Vec2 seg = newPos - oldPos;
+            float segLenSq = std::max(1.0f, seg.lengthSq());
+            float dmg = 55.0f * player.getDamageMult();
+            for (auto& e : enemies) {
+                if (!e || !e->isAlive()) continue;
+                float t = std::clamp(Vec2::dot(e->getPos() - oldPos, seg) / segLenSq, 0.0f, 1.0f);
+                Vec2 closest = oldPos + seg * t;
+                bool onPath = Vec2::distSq(e->getPos(), closest) <= (54.0f + e->getRadius()) * (54.0f + e->getRadius());
+                bool atEnd  = Vec2::distSq(e->getPos(), newPos)  <= (145.0f + e->getRadius()) * (145.0f + e->getRadius());
+                if (onPath || atEnd) {
+                    e->applyElement(ElementType::ELECTRIC);
+                    if (e->takeDamage(dmg, true)) {
+                        score += e->getScoreValue() * 2;
+                        shopManager.addGold(e->getGoldValue());
+                    }
+                }
+            }
+            break;
+        }
+        case CharacterId::MOMONGA:
+        default: {
+            reactor.activateShield(4.5f);
+            const float radius = 240.0f * player.getReactionRadiusMult();
+            particles.spawnShockwave(reactor.getPos(), radius, prof.accentColor, prof.secondaryColor, 0.42f);
+            particles.spawnBurst(pPos, 18, prof.secondaryColor, 70.0f, 210.0f, 0.25f, 0.55f, 4.0f);
+            particles.spawnFloatingText(pPos + Vec2{0.0f, -28.0f}, "核心護盾 4.5 秒！", prof.secondaryColor, 2, 0.95f);
+            addScreenShake(4.5f, 0.16f);
+            audioManager.playSfx("wave");
+
+            for (auto& e : enemies) {
+                if (!e || !e->isAlive()) continue;
+                float rSum = radius + e->getRadius();
+                if (Vec2::distSq(reactor.getPos(), e->getPos()) <= rSum * rSum ||
+                    Vec2::distSq(pPos, e->getPos()) <= rSum * rSum) {
+                    e->applyVulnerable(4.5f);
+                    e->applySlow(2.5f);
+                }
+            }
+            break;
+        }
+    }
+}
+
+bool GameEngine::runReactionSelfTest() {
+    std::vector<std::unique_ptr<Enemy>> testEnemies;
+    for (int i = 0; i < 7; ++i) {
+        testEnemies.push_back(std::make_unique<TankSlime>(Vec2{200.0f + i * 140.0f, 300.0f}));
+    }
+    int testScore = 0;
+    Vec2 dir{1.0f, 0.0f};
+
+    reactionSystem.resolveHit(*testEnemies[0], ElementType::WATER, 20.0f, dir, testEnemies, particles, 1.0f, 1.0f, 0, testScore);
+    ReactionType r1 = reactionSystem.resolveHit(*testEnemies[0], ElementType::ELECTRIC, 20.0f, dir, testEnemies, particles, 1.0f, 1.0f, 0, testScore);
+
+    reactionSystem.resolveHit(*testEnemies[1], ElementType::FIRE, 20.0f, dir, testEnemies, particles, 1.0f, 1.0f, 0, testScore);
+    ReactionType r2 = reactionSystem.resolveHit(*testEnemies[1], ElementType::ACID, 20.0f, dir, testEnemies, particles, 1.0f, 1.0f, 0, testScore);
+
+    reactionSystem.resolveHit(*testEnemies[2], ElementType::WATER, 20.0f, dir, testEnemies, particles, 1.0f, 1.0f, 0, testScore);
+    ReactionType r3 = reactionSystem.resolveHit(*testEnemies[2], ElementType::FIRE, 20.0f, dir, testEnemies, particles, 1.0f, 1.0f, 0, testScore);
+
+    reactionSystem.resolveHit(*testEnemies[3], ElementType::ELECTRIC, 20.0f, dir, testEnemies, particles, 1.0f, 1.0f, 0, testScore);
+    ReactionType r4 = reactionSystem.resolveHit(*testEnemies[3], ElementType::FIRE, 20.0f, dir, testEnemies, particles, 1.0f, 1.0f, 0, testScore);
+
+    reactionSystem.resolveHit(*testEnemies[4], ElementType::WATER, 20.0f, dir, testEnemies, particles, 1.0f, 1.0f, 0, testScore);
+    ReactionType r5 = reactionSystem.resolveHit(*testEnemies[4], ElementType::ACID, 20.0f, dir, testEnemies, particles, 1.0f, 1.0f, 0, testScore);
+
+    reactionSystem.resolveHit(*testEnemies[5], ElementType::ELECTRIC, 20.0f, dir, testEnemies, particles, 1.0f, 1.0f, 0, testScore);
+    ReactionType r6 = reactionSystem.resolveHit(*testEnemies[5], ElementType::ACID, 20.0f, dir, testEnemies, particles, 1.0f, 1.0f, 0, testScore);
+
+    return (r1 == ReactionType::ELECTRO_CHARGE) &&
+           (r2 == ReactionType::COMBUSTION) &&
+           (r3 == ReactionType::STEAM_BLAST) &&
+           (r4 == ReactionType::OVERLOAD) &&
+           (r5 == ReactionType::CORROSION) &&
+           (r6 == ReactionType::ELECTROLYSIS) &&
+           (reactionSystem.getStats().totalReactions >= 6);
+}
+
+bool GameEngine::runStateTransitionSelfTest() {
+    state = GameState::MENU;        render(); saveScreenshotIfRequested("ui_menu.png");
+    state = GameState::HOW_TO_PLAY; render(); saveScreenshotIfRequested("ui_howtoplay.png");
+    state = GameState::CHAR_SELECT; render(); saveScreenshotIfRequested("ui_charselect.png");
+    state = GameState::DUEL_SELECT; render(); saveScreenshotIfRequested("ui_duel_select.png");
+    duelMode = DuelMode::NET_CLIENT;
+    render(); saveScreenshotIfRequested("ui_duel_lan.png");
+
+    // Render Duel Mode live gameplay + open P1 shop & Duel End screen
+    duelMode = DuelMode::VS_AI;
+    startDuelMatch();
+    for (int i = 0; i < 100; ++i) {
+        duelManager.update(Constants::FIXED_DT, nullptr, audioManager);
+    }
+    duelManager.handleKeyDown(SDLK_TAB, audioManager);
+    render();
+    saveScreenshotIfRequested("ui_duel_gameplay.png");
+    state = GameState::DUEL_OVER;
+    render();
+    saveScreenshotIfRequested("ui_duel_over.png");
+    duelMode = DuelMode::LOCAL_2P;
+
+    // Test all 4 Chiikawa characters & skills
+    constexpr CharacterId allChars[4] = {
+        CharacterId::CHIIKAWA, CharacterId::HACHIWARE, CharacterId::USAGI, CharacterId::MOMONGA
+    };
+    for (CharacterId cid : allChars) {
+        startNewRun(cid);
+        triggerCharacterSkill();
+        render();
+    }
+
+    state = GameState::PAUSED;      render();
+    shopManager.addGold(320);
+    openShop(false);
+    buyOrSellShopItem(0);
+    buyClutchItem(0);
+    render();
+    saveScreenshotIfRequested("ui_shop.png");
+    closeShop();
+    openShop(true);
+    closeShop();
+    bool upgradedWave = (state == GameState::PLAYING && waveManager.getCurrentWave() == 2);
+
+    // Test Chapter Clear screen & transition to Chapter 2
+    lastChapterBonusGold = 150;
+    state = GameState::CHAPTER_CLEAR;
+    render();
+    saveScreenshotIfRequested("ui_chapter_clear.png");
+    advanceToNextChapter();
+    bool chapter2Ok = (state == GameState::PLAYING && waveManager.getCurrentChapter() == 2 && waveManager.getCurrentWave() == 1);
+
+    state = GameState::GAME_OVER;   render();
+    state = GameState::VICTORY;     render();
+
+    startNewRun(CharacterId::CHIIKAWA);
+    bool spritesLoaded = (textureManager.get("chiikawa") != nullptr) &&
+                         (textureManager.get("hachiware") != nullptr) &&
+                         (textureManager.get("usagi") != nullptr) &&
+                         (textureManager.get("momonga") != nullptr);
+    return upgradedWave && chapter2Ok && spritesLoaded && (waveManager.getCurrentWave() == 1);
+}
+
+bool GameEngine::runShopSelfTest() {
+    resetGame();
+    shopManager.addGold(500);
+    float oldRate = player.getFireRateMult();
+    float oldDmg = player.getDamageMult();
+    float oldCd = player.getCooldownMult();
+
+    std::string msg;
+    bool b1 = shopManager.tryPurchase(static_cast<int>(EquipmentId::ATTACK_SPEED), player, reactor, msg);
+    bool b2 = shopManager.tryPurchase(static_cast<int>(EquipmentId::POWER_BADGE), player, reactor, msg);
+    bool b3 = shopManager.tryPurchase(static_cast<int>(EquipmentId::COOLDOWN_WATCH), player, reactor, msg);
+
+    // Test selling standard equipment (Attack Speed) for 70% refund!
+    int goldBeforeSell = shopManager.getGold();
+    bool soldStd = shopManager.trySellStandard(static_cast<int>(EquipmentId::ATTACK_SPEED), player, msg);
+    bool refunded = (shopManager.getGold() > goldBeforeSell);
+
+    // Test 1-slot Clutch Gear live-swap + ReactorCore lethal save!
+    bool buyRev = shopManager.tryBuyClutchGear(0, msg);
+    bool blockedSecond = !shopManager.tryBuyClutchGear(1, msg);
+    applyReactorDamage(500.0f); // Lethal hit on ReactorCore saved by Revive Armor!
+    bool coreSaved = !reactor.isDestroyed() && reactor.hasShield();
+    bool soldRev = shopManager.sellClutchGear(msg);
+    bool buyStasis = shopManager.tryBuyClutchGear(2, msg);
+    tryActivateStasis();
+    bool inStasis = player.isInStasis();
+
+    bool ok = b1 && b2 && b3 && soldStd && refunded && buyRev && blockedSecond && coreSaved && soldRev && buyStasis && inStasis &&
+              (player.getDamageMult() > oldDmg) &&
+              (player.getCooldownMult() < oldCd);
+    (void)oldRate;
+    resetGame();
+    state = GameState::PLAYING;
+    return ok;
+}
+
+bool GameEngine::runPowerUpSelfTest() {
+    reactor.takeDamage(30.0f);
+    float hpBefore = reactor.getHp();
+
+    PowerUp healPickup(player.getPos(), PowerUpType::HEAL_CORE);
+    PowerUp shieldPickup(player.getPos(), PowerUpType::SHIELD_CORE);
+    collectPowerUp(healPickup);
+    collectPowerUp(shieldPickup);
+
+    bool healed = (reactor.getHp() > hpBefore);
+    bool shielded = reactor.hasShield();
+    float hpDuringShield = reactor.getHp();
+    reactor.takeDamage(25.0f);
+    bool absorbed = (reactor.getHp() == hpDuringShield);
+
+    resetGame();
+    state = GameState::PLAYING;
+    return healed && shielded && absorbed && !healPickup.isAlive() && !shieldPickup.isAlive();
+}
+
+bool GameEngine::runV2FeaturesSelfTest() {
+    int splitSpawnCount = 0;
+    SplitSlime splitter({500.0f, 300.0f}, [&](std::unique_ptr<Enemy>) { ++splitSpawnCount; });
+    splitter.takeDamage(200.0f, true);
+    bool splitOk = (splitSpawnCount == 2);
+
+    // Verify new economy (6G small, 8G medium, 50G Boss) & new enemy mechanics!
+    FastSlime smallSlime({200.0f, 200.0f});
+    ShieldSlime shieldSlime({240.0f, 200.0f});
+    bool goldTierOk = (smallSlime.getGoldValue() == 6 && shieldSlime.getGoldValue() == 8);
+
+    float shieldHp0 = shieldSlime.getHp();
+    shieldSlime.takeDamage(20.0f, false); // Reduced by 70% -> -6 HP, shield stays active!
+    bool shieldBlocked = shieldSlime.hasShield() && (shieldHp0 - shieldSlime.getHp() < 8.0f);
+    shieldSlime.takeDamage(20.0f, true);  // Reaction shatters shield!
+    bool shieldShattered = !shieldSlime.hasShield();
+
+    bool healerTriggered = false;
+    HealerSlime healer({300.0f, 300.0f}, [&](Vec2, float, float) { healerTriggered = true; });
+    for (int i = 0; i < 180; ++i) healer.update(Constants::FIXED_DT);
+
+    DasherSlime dasher({450.0f, 360.0f}, []() { return Vec2{640.0f, 360.0f}; });
+    for (int i = 0; i < 200; ++i) dasher.update(Constants::FIXED_DT);
+
+    // Verify Boss Phase 1 sniper + hazard + Phase 2 enrage shield + 5-Chapter Stage 5 escorts!
+    int bossProjCount = 0;
+    int bossHazardCount = 0;
+    BossSlime testBoss(
+        {640.0f, 120.0f},
+        [](std::unique_ptr<Enemy>) {},
+        [&](std::unique_ptr<Projectile>) { ++bossProjCount; },
+        [&](Vec2, float, float, float) { ++bossHazardCount; },
+        []() { return Vec2{640.0f, 420.0f}; }
+    );
+    bool bossGoldOk = (testBoss.getGoldValue() == 50 && testBoss.getMaxHp() >= 2200.0f);
+    for (int i = 0; i < 300; ++i) testBoss.update(Constants::FIXED_DT);
+    bool bossPhase1RangedOk = (!testBoss.isEnraged() && bossProjCount >= 3 && bossHazardCount >= 1);
+    testBoss.takeDamage(1200.0f, true); // Drop <= 50% HP
+    testBoss.update(Constants::FIXED_DT);
+    bool bossEnrageShieldOk = (testBoss.isEnraged() && testBoss.hasEnrageShield());
+
+    WaveManager wmTest;
+    wmTest.startChapter(5);
+    wmTest.startWave(5);
+    std::vector<std::unique_ptr<Enemy>> activeTest, spawnedTest;
+    WaveSpawnContext dummyCtx{
+        [](std::unique_ptr<Enemy>) {},
+        [](std::unique_ptr<Projectile>) {},
+        [](Vec2, float, float, float) {},
+        [](Vec2, float, float) {},
+        []() { return Vec2{640.0f, 360.0f}; },
+        []() {}
+    };
+    wmTest.update(Constants::FIXED_DT, activeTest, spawnedTest, dummyCtx);
+    bool chapter5EscortsOk = (WaveManager::MAX_CHAPTERS == 5 && wmTest.isFinalChapter() &&
+                              wmTest.getBossesTarget() == 3 && spawnedTest.size() >= 4);
+
+    // Verify ElementalWardSlime (10% non-counter DR + no KB vs 100% counter dmg + KB)
+    ElementalWardSlime fireWard({300.0f, 300.0f}, ElementType::FIRE);
+    float wHp0 = fireWard.getHp();
+    fireWard.takeElementalDamage(20.0f, ElementType::ELECTRIC, false); // Non-counter -> 10% dmg (-2 HP)
+    bool wardResistOk = !fireWard.canBeKnockedBackBy(ElementType::ELECTRIC, false) &&
+                        ((wHp0 - fireWard.getHp()) <= 2.5f);
+    float wHp1 = fireWard.getHp();
+    fireWard.takeElementalDamage(20.0f, ElementType::WATER, false); // Counter -> 100% dmg (-20 HP)
+    bool wardCounterOk = fireWard.canBeKnockedBackBy(ElementType::WATER, false) &&
+                         ((wHp1 - fireWard.getHp()) >= 19.5f);
+
+    // Verify VoidRift has high HP (420), spawns 2 minions immediately on arrival, and awards 15G
+    int riftMinions = 0;
+    VoidRift rift({400.0f, 220.0f}, [&](std::unique_ptr<Enemy>) { ++riftMinions; });
+    rift.update(Constants::FIXED_DT); // Immediately spawns first 2 minions on appearance!
+    bool riftImmediateOk = (riftMinions == 2 && rift.getMaxHp() >= 420.0f && rift.getGoldValue() == 15);
+    for (int i = 0; i < 150; ++i) rift.update(Constants::FIXED_DT);
+    bool riftOk = riftImmediateOk && rift.isEmerged();
+
+    // Verify 5-5 Boss death burst spawns 12 homing mini slimes & triggers pause callback
+    int burstMinions = 0;
+    bool burstCbFired = false;
+    BossSlime burstBoss({640.0f, 200.0f},
+                        [&](std::unique_ptr<Enemy>) { ++burstMinions; },
+                        [](std::unique_ptr<Projectile>) {});
+    burstBoss.setDeathBurstConfig(12, [&]() { burstCbFired = true; });
+    burstBoss.takeDamage(9999.0f, true);
+    bool bossBurstOk = (burstMinions == 12 && burstCbFired);
+
+    startNewRun(CharacterId::USAGI);
+    bool dashed = player.tryDash();
+    triggerCharacterSkill();
+    bool skillUsed = !player.canUseSkill();
+
+    startNewRun(CharacterId::CHIIKAWA);
+    return splitOk && goldTierOk && shieldBlocked && shieldShattered && healerTriggered &&
+           bossGoldOk && bossPhase1RangedOk && bossEnrageShieldOk && chapter5EscortsOk &&
+           wardResistOk && wardCounterOk && riftOk && bossBurstOk && dashed && skillUsed;
+}
+
+void GameEngine::trySpawnPowerUp(Vec2 pos) {
+    ++powerUpDropCounter;
+    if (powerUpDropCounter % 4 != 0) return;
+
+    PowerUpType type = (powerUpDropCounter % 8 == 0)
+        ? PowerUpType::SHIELD_CORE
+        : PowerUpType::HEAL_CORE;
+
+    Vec2 clamped{
+        std::clamp(pos.x, Constants::PLAYFIELD_MIN_X + 20.0f, Constants::PLAYFIELD_MAX_X - 20.0f),
+        std::clamp(pos.y, Constants::PLAYFIELD_MIN_Y + 20.0f, Constants::PLAYFIELD_MAX_Y - 20.0f)
+    };
+    pendingPowerUps.push_back(std::make_unique<PowerUp>(clamped, type));
+}
+
+void GameEngine::collectPowerUp(PowerUp& pu) {
+    if (!pu.isAlive()) return;
+    if (pu.getType() == PowerUpType::HEAL_CORE) {
+        reactor.heal(15.0f);
+        player.heal(20.0f);
+        particles.spawnBurst(pu.getPos(), 14, Constants::COLOR_ACID, 60.0f, 180.0f, 0.25f, 0.50f, 4.0f);
+        particles.spawnFloatingText(pu.getPos(), "雙重補血 +15/+20", Constants::COLOR_ACID, 1, 0.85f);
+    } else {
+        reactor.activateShield(6.0f);
+        particles.spawnShockwave(reactor.getPos(), Constants::REACTOR_RADIUS + 34.0f,
+                                 Constants::COLOR_ELECTRIC, Constants::COLOR_REACTOR, 0.35f);
+        particles.spawnBurst(pu.getPos(), 14, Constants::COLOR_ELECTRIC, 60.0f, 180.0f, 0.25f, 0.50f, 4.0f);
+        particles.spawnFloatingText(pu.getPos(), "無敵護盾 6 秒！", Constants::COLOR_ELECTRIC, 1, 0.85f);
+    }
+    audioManager.playSfx("wave");
+    pu.kill();
+    ++powerUpsCollected;
+}
+
+int GameEngine::run() {
+    if (!initialized) return 1;
+
+    if (config.smokeTest) {
+        bool statesOk = runStateTransitionSelfTest();
+        bool powerUpOk = runPowerUpSelfTest();
+        bool shopOk = runShopSelfTest();
+        bool v2Ok = runV2FeaturesSelfTest();
+        bool reactionsOk = runReactionSelfTest();
+        bool duelOk = duelManager.runSelfTest(audioManager);
+        bool netOk = NetworkManager::runLoopbackSelfTest();
+
+        for (int i = 0; i < config.smokeTestFrames && running; ++i) {
+            handleEvents();
+
+            float angle = static_cast<float>(i) * 0.08f;
+            player.setMoveInput({std::cos(angle), std::sin(angle)});
+            player.setAimTarget({Constants::CENTER_X + std::cos(angle) * 200.0f,
+                                 Constants::CENTER_Y + std::sin(angle) * 200.0f});
+            if (i % 45 == 0) player.cycleElement(1);
+            if (i == 60) player.tryDash();
+            if (i == 90) triggerCharacterSkill();
+            if (i % 15 == 0) fireSingleShot(); // Semi-auto click simulation
+
+            update(Constants::FIXED_DT);
+            render();
+            if (i == 104) saveScreenshotIfRequested("ui_cutin.png");
+            if (i == 145) saveScreenshotIfRequested("ui_gameplay.png");
+            ++frameCount;
+        }
+        const auto& rs = reactionSystem.getStats();
+        std::cout << "[SmokeTest] Passed | Frames=" << frameCount
+                  << " | ProjectilesSpawned=" << projectilesSpawned
+                  << " | EnemiesSpawned=" << enemiesSpawned
+                  << " | ReactionsTriggered=" << rs.totalReactions
+                  << " (E=" << rs.electroCount
+                  << ", C=" << rs.combustionCount
+                  << ", S=" << rs.steamCount
+                  << ", O=" << rs.overloadCount
+                  << ", Cor=" << rs.corrosionCount
+                  << ", Ely=" << rs.electrolysisCount << ")"
+                  << " | SpritesAndStatesOk=" << (statesOk ? "true" : "false")
+                  << " | ShopOk=" << (shopOk ? "true" : "false")
+                  << " | PowerUpOk=" << (powerUpOk ? "true" : "false")
+                  << " | V2Ok=" << (v2Ok ? "true" : "false")
+                  << " | DuelOk=" << (duelOk ? "true" : "false")
+                  << " | NetOk=" << (netOk ? "true" : "false") << "\n";
+        return (statesOk && shopOk && powerUpOk && v2Ok && reactionsOk && duelOk && netOk &&
+                projectilesSpawned > 0 && enemiesSpawned > 0 && rs.totalReactions >= 6) ? 0 : 1;
+    }
+
+    Uint64 lastCounter = SDL_GetPerformanceCounter();
+    const double freq = static_cast<double>(SDL_GetPerformanceFrequency());
+
+    while (running) {
+        Uint64 now = SDL_GetPerformanceCounter();
+        float rawDt = static_cast<float>(static_cast<double>(now - lastCounter) / freq);
+        lastCounter = now;
+        float dt = std::min(rawDt, Constants::MAX_DT);
+
+        handleEvents();
+        update(dt);
+        render();
+        ++frameCount;
+
+        Uint64 frameEnd = SDL_GetPerformanceCounter();
+        double elapsedMs = static_cast<double>(frameEnd - now) * 1000.0 / freq;
+        double targetMs = 1000.0 / static_cast<double>(Constants::TARGET_FPS);
+        if (elapsedMs < targetMs) {
+            SDL_Delay(static_cast<Uint32>(targetMs - elapsedMs));
+        }
+    }
+
+    return 0;
+}
+
+void GameEngine::handleEvents() {
+    SDL_Event event;
+    while (SDL_PollEvent(&event)) {
+        if (event.type == SDL_QUIT) {
+            running = false;
+            continue;
+        }
+
+        if (event.type == SDL_TEXTINPUT) {
+            if (state == GameState::DUEL_SELECT && duelMode == DuelMode::NET_CLIENT) {
+                for (const char* p = event.text.text; *p != '\0'; ++p) {
+                    if (((*p >= '0' && *p <= '9') || *p == '.') && netIpInput.size() < 15) {
+                        netIpInput.push_back(*p);
+                    }
+                }
+            }
+            continue;
+        }
+
+        if (event.type == SDL_MOUSEMOTION) {
+            mouseLogicalPos = {static_cast<float>(event.motion.x), static_cast<float>(event.motion.y)};
+        } else if (event.type == SDL_MOUSEBUTTONDOWN) {
+            mouseLogicalPos = {static_cast<float>(event.button.x), static_cast<float>(event.button.y)};
+            if (event.button.button == SDL_BUTTON_LEFT) {
+                if (state == GameState::MENU) {
+                    if (uiManager.hitTestStartButton(mouseLogicalPos)) {
+                        state = GameState::CHAR_SELECT;
+                    } else if (uiManager.hitTestDuelModeButton(mouseLogicalPos)) {
+                        state = GameState::DUEL_SELECT;
+                        audioManager.playSfx("buy");
+                    } else if (uiManager.hitTestHelpButton(mouseLogicalPos)) {
+                        state = GameState::HOW_TO_PLAY;
+                    } else if (uiManager.hitTestDifficultyButton(mouseLogicalPos)) {
+                        hardMode = !hardMode;
+                        audioManager.playSfx("buy");
+                    } else if (uiManager.hitTestAutoFireButton(mouseLogicalPos)) {
+                        autoFireMode = !autoFireMode;
+                        audioManager.playSfx("buy");
+                    } else if (uiManager.hitTestAudioButton(mouseLogicalPos)) {
+                        audioManager.toggleMute();
+                    }
+                } else if (state == GameState::DUEL_SELECT) {
+                    int tab = uiManager.hitTestDuelModeTab(mouseLogicalPos);
+                    int p1Idx = uiManager.hitTestDuelP1CharAvatar(mouseLogicalPos);
+                    int p2Idx = uiManager.hitTestDuelP2CharAvatar(mouseLogicalPos);
+                    if (tab >= 0 && tab <= 3) {
+                        setDuelMode(static_cast<DuelMode>(tab));
+                        audioManager.playSfx("buy");
+                    } else if (duelMode == DuelMode::NET_CLIENT && uiManager.hitTestDuelConnectButton(mouseLogicalPos)) {
+                        networkManager.connectToHost(netIpInput);
+                        audioManager.playSfx("buy");
+                    } else if (duelMode == DuelMode::NET_CLIENT && uiManager.hitTestDuelRoomCard(mouseLogicalPos) >= 0) {
+                        int ri = uiManager.hitTestDuelRoomCard(mouseLogicalPos);
+                        const auto& rooms = networkManager.getDiscoveredRooms();
+                        if (ri < static_cast<int>(rooms.size())) {
+                            netIpInput = rooms[static_cast<size_t>(ri)].ip;
+                            networkManager.connectToHost(netIpInput);
+                            audioManager.playSfx("buy");
+                        }
+                    } else if (p1Idx >= 0 && p1Idx <= 3 && duelMode != DuelMode::NET_CLIENT) {
+                        duelP1Char = static_cast<CharacterId>(p1Idx);
+                        audioManager.playSfx("buy");
+                    } else if (p2Idx >= 0 && p2Idx <= 3 && duelMode != DuelMode::NET_HOST) {
+                        duelP2Char = static_cast<CharacterId>(p2Idx);
+                        audioManager.playSfx("buy");
+                    } else if (uiManager.hitTestDuelStartButton(mouseLogicalPos)) {
+                        if (duelMode == DuelMode::NET_CLIENT) {
+                            if (!networkManager.isConnected()) networkManager.connectToHost(netIpInput);
+                        } else {
+                            startDuelMatch();
+                        }
+                    }
+                } else if (state == GameState::DUEL_PLAYING) {
+                    if (duelMode == DuelMode::NET_HOST) {
+                        mouseLeftDown = true;
+                        duelManager.handleHostMouseDown(SDL_BUTTON_LEFT, mouseLogicalPos, audioManager);
+                    } else if (duelMode == DuelMode::NET_CLIENT) {
+                        NetShopAction act = NetShopAction::NONE;
+                        uint8_t slot = 0;
+                        if (duelManager.handleClientShopClick(mouseLogicalPos, act, slot)) {
+                            if (act != NetShopAction::NONE) {
+                                clientQueuedInput.shopAction = static_cast<uint8_t>(act);
+                                clientQueuedInput.shopSlot = slot;
+                            }
+                        } else {
+                            mouseLeftDown = true;
+                            clientQueuedInput.actionMask |= NET_ACT_SHOOT;
+                        }
+                    } else {
+                        duelManager.handleMouseClick(mouseLogicalPos, audioManager);
+                    }
+                } else if (state == GameState::HOW_TO_PLAY) {
+                    if (uiManager.hitTestHelpBackButton(mouseLogicalPos)) {
+                        state = GameState::MENU;
+                    } else if (uiManager.hitTestHelpStartButton(mouseLogicalPos)) {
+                        state = GameState::CHAR_SELECT;
+                    }
+                } else if (state == GameState::CHAR_SELECT) {
+                    int card = uiManager.hitTestCharacterCard(mouseLogicalPos);
+                    if (card >= 0 && card <= 3) {
+                        startNewRun(static_cast<CharacterId>(card));
+                    }
+                } else if (state == GameState::SHOP) {
+                    int itemIdx = uiManager.hitTestShopItemCard(mouseLogicalPos);
+                    int clutchIdx = uiManager.hitTestClutchItemCard(mouseLogicalPos);
+                    if (uiManager.hitTestSellModeButton(mouseLogicalPos)) {
+                        shopSellMode = !shopSellMode;
+                        shopStatusMsg = shopSellMode ? "已進入賣裝模式：點擊 1~5 賣出舊裝備" : "已切回購買模式";
+                        audioManager.playSfx("buy");
+                    } else if (itemIdx >= 0) {
+                        buyOrSellShopItem(itemIdx);
+                    } else if (clutchIdx >= 0) {
+                        buyClutchItem(clutchIdx);
+                    } else if (uiManager.hitTestSellClutchButton(mouseLogicalPos)) {
+                        sellClutchItem();
+                    } else if (uiManager.hitTestShopContinueButton(mouseLogicalPos)) {
+                        closeShop();
+                    }
+                } else if (state == GameState::CHAPTER_CLEAR) {
+                    if (uiManager.hitTestNextChapterButton(mouseLogicalPos)) {
+                        advanceToNextChapter();
+                    }
+                } else if (state == GameState::PLAYING) {
+                    mouseLeftDown = true;
+                    fireSingleShot();
+                }
+            } else if (event.button.button == SDL_BUTTON_RIGHT) {
+                if (state == GameState::PLAYING) {
+                    triggerCharacterSkill();
+                } else if (state == GameState::DUEL_PLAYING) {
+                    if (duelMode == DuelMode::NET_HOST) {
+                        duelManager.handleHostMouseDown(SDL_BUTTON_RIGHT, mouseLogicalPos, audioManager);
+                    } else if (duelMode == DuelMode::NET_CLIENT) {
+                        clientQueuedInput.actionMask |= NET_ACT_ULT;
+                    }
+                }
+            }
+        } else if (event.type == SDL_MOUSEBUTTONUP && event.button.button == SDL_BUTTON_LEFT) {
+            mouseLeftDown = false;
+        } else if (event.type == SDL_MOUSEWHEEL) {
+            if (state == GameState::PLAYING) {
+                if (event.wheel.y > 0) player.cycleElement(1);
+                else if (event.wheel.y < 0) player.cycleElement(-1);
+            } else if (state == GameState::DUEL_PLAYING) {
+                if (duelMode == DuelMode::NET_HOST) {
+                    duelManager.handleHostMouseWheel(event.wheel.y);
+                } else if (duelMode == DuelMode::NET_CLIENT) {
+                    if (event.wheel.y > 0) clientQueuedInput.actionMask |= NET_ACT_CYCLE_NEXT;
+                    else if (event.wheel.y < 0) clientQueuedInput.actionMask |= NET_ACT_CYCLE_PREV;
+                }
+            }
+        } else if (event.type == SDL_KEYDOWN) {
+            SDL_Keycode key = event.key.keysym.sym;
+            if (key == SDLK_F11 || (key == SDLK_RETURN && (event.key.keysym.mod & KMOD_ALT))) {
+                bool isFs = (SDL_GetWindowFlags(window) & SDL_WINDOW_FULLSCREEN_DESKTOP) != 0;
+                SDL_SetWindowFullscreen(window, isFs ? 0 : SDL_WINDOW_FULLSCREEN_DESKTOP);
+                continue;
+            }
+            if (state == GameState::MENU) {
+                if (key == SDLK_SPACE || key == SDLK_RETURN) state = GameState::CHAR_SELECT;
+                else if (key == SDLK_v) { state = GameState::DUEL_SELECT; audioManager.playSfx("buy"); }
+                else if (key == SDLK_h) state = GameState::HOW_TO_PLAY;
+                else if (key == SDLK_d) { hardMode = !hardMode; audioManager.playSfx("buy"); }
+                else if (key == SDLK_f) { autoFireMode = !autoFireMode; audioManager.playSfx("buy"); }
+                else if (key == SDLK_m) { audioManager.toggleMute(); }
+                else if (key == SDLK_ESCAPE) running = false;
+            } else if (state == GameState::DUEL_SELECT) {
+                if (key == SDLK_BACKSPACE && duelMode == DuelMode::NET_CLIENT && !netIpInput.empty()) {
+                    netIpInput.pop_back();
+                } else if (key == SDLK_t) {
+                    setDuelMode(static_cast<DuelMode>((static_cast<int>(duelMode) + 1) % 4));
+                    audioManager.playSfx("buy");
+                } else if (key == SDLK_a && duelMode != DuelMode::NET_CLIENT) {
+                    duelP1Char = static_cast<CharacterId>((static_cast<int>(duelP1Char) + 3) % 4);
+                    audioManager.playSfx("buy");
+                } else if (key == SDLK_d && duelMode != DuelMode::NET_CLIENT) {
+                    duelP1Char = static_cast<CharacterId>((static_cast<int>(duelP1Char) + 1) % 4);
+                    audioManager.playSfx("buy");
+                } else if (key == SDLK_LEFT && duelMode != DuelMode::NET_HOST) {
+                    duelP2Char = static_cast<CharacterId>((static_cast<int>(duelP2Char) + 3) % 4);
+                    audioManager.playSfx("buy");
+                } else if (key == SDLK_RIGHT && duelMode != DuelMode::NET_HOST) {
+                    duelP2Char = static_cast<CharacterId>((static_cast<int>(duelP2Char) + 1) % 4);
+                    audioManager.playSfx("buy");
+                } else if (key == SDLK_SPACE || key == SDLK_RETURN || key == SDLK_KP_ENTER) {
+                    if (duelMode == DuelMode::NET_CLIENT) {
+                        if (!networkManager.isConnected()) networkManager.connectToHost(netIpInput);
+                    } else {
+                        startDuelMatch();
+                    }
+                } else if (key == SDLK_ESCAPE) {
+                    SDL_StopTextInput();
+                    networkManager.disconnect();
+                    state = GameState::MENU;
+                }
+            } else if (state == GameState::DUEL_PLAYING) {
+                if (key == SDLK_ESCAPE) {
+                    pausedFromDuel = true;
+                    mouseLeftDown = false;
+                    state = GameState::PAUSED;
+                } else if (key == SDLK_m) {
+                    audioManager.toggleMute();
+                } else if (duelMode == DuelMode::NET_HOST) {
+                    duelManager.handleHostKeyDown(key, audioManager);
+                } else if (duelMode == DuelMode::NET_CLIENT) {
+                    if (key == SDLK_b || key == SDLK_TAB) {
+                        duelManager.toggleClientShop();
+                    } else if (duelManager.isClientShopOpen()) {
+                        if (key >= SDLK_1 && key <= SDLK_6) {
+                            clientQueuedInput.shopAction = static_cast<uint8_t>(
+                                duelManager.isClientShopSellMode() ? NetShopAction::SELL_STD : NetShopAction::BUY_STD);
+                            clientQueuedInput.shopSlot = static_cast<uint8_t>(key - SDLK_1);
+                        } else if (key >= SDLK_7 && key <= SDLK_9) {
+                            clientQueuedInput.shopAction = static_cast<uint8_t>(NetShopAction::BUY_CLUTCH);
+                            clientQueuedInput.shopSlot = static_cast<uint8_t>(key - SDLK_7);
+                        } else if (key == SDLK_x) {
+                            clientQueuedInput.shopAction = static_cast<uint8_t>(NetShopAction::SELL_CLUTCH);
+                        } else if (key == SDLK_c || key == SDLK_s) {
+                            duelManager.toggleClientShopSellMode();
+                        }
+                    } else {
+                        if (key == SDLK_1) clientQueuedInput.setElement = static_cast<uint8_t>(ElementType::FIRE);
+                        else if (key == SDLK_2) clientQueuedInput.setElement = static_cast<uint8_t>(ElementType::WATER);
+                        else if (key == SDLK_3) clientQueuedInput.setElement = static_cast<uint8_t>(ElementType::ELECTRIC);
+                        else if (key == SDLK_4) clientQueuedInput.setElement = static_cast<uint8_t>(ElementType::ACID);
+                        else if (key == SDLK_SPACE || key == SDLK_LSHIFT) clientQueuedInput.actionMask |= NET_ACT_DASH;
+                        else if (key == SDLK_e) clientQueuedInput.actionMask |= NET_ACT_ULT;
+                        else if (key == SDLK_q) clientQueuedInput.actionMask |= NET_ACT_STASIS;
+                    }
+                } else {
+                    duelManager.handleKeyDown(key, audioManager);
+                }
+            } else if (state == GameState::DUEL_OVER) {
+                if (key == SDLK_r && duelMode != DuelMode::NET_CLIENT) startDuelMatch();
+                else if (key == SDLK_c) {
+                    state = GameState::DUEL_SELECT;
+                    if (duelMode == DuelMode::NET_CLIENT) SDL_StartTextInput();
+                } else if (key == SDLK_m || key == SDLK_ESCAPE) {
+                    SDL_StopTextInput();
+                    networkManager.disconnect();
+                    resetGame();
+                    state = GameState::MENU;
+                    syncBgm();
+                }
+            } else if (state == GameState::HOW_TO_PLAY) {
+                if (key == SDLK_ESCAPE || key == SDLK_h || key == SDLK_m) state = GameState::MENU;
+                else if (key == SDLK_SPACE || key == SDLK_RETURN) state = GameState::CHAR_SELECT;
+            } else if (state == GameState::CHAR_SELECT) {
+                if (key == SDLK_1) startNewRun(CharacterId::CHIIKAWA);
+                else if (key == SDLK_2) startNewRun(CharacterId::HACHIWARE);
+                else if (key == SDLK_3) startNewRun(CharacterId::USAGI);
+                else if (key == SDLK_4) startNewRun(CharacterId::MOMONGA);
+                else if (key == SDLK_ESCAPE) state = GameState::MENU;
+            } else if (state == GameState::PLAYING) {
+                switch (key) {
+                    case SDLK_ESCAPE: state = GameState::PAUSED; mouseLeftDown = false; break;
+                    case SDLK_1: player.setElement(ElementType::FIRE); break;
+                    case SDLK_2: player.setElement(ElementType::WATER); break;
+                    case SDLK_3: player.setElement(ElementType::ELECTRIC); break;
+                    case SDLK_4: player.setElement(ElementType::ACID); break;
+                    case SDLK_SPACE:
+                    case SDLK_LSHIFT:
+                        if (player.tryDash()) {
+                            audioManager.playSfx("dash");
+                            particles.spawnAfterimage(player.getPos(), player.getRadius(), player.getProfile().accentColor, 0.24f);
+                        }
+                        break;
+                    case SDLK_e:
+                        triggerCharacterSkill();
+                        break;
+                    case SDLK_q:
+                        tryActivateStasis();
+                        break;
+                    case SDLK_b:
+                        openShop(false);
+                        break;
+                    case SDLK_m:
+                        audioManager.toggleMute();
+                        break;
+                    default: break;
+                }
+            } else if (state == GameState::CHAPTER_CLEAR) {
+                if (key == SDLK_SPACE || key == SDLK_RETURN) {
+                    advanceToNextChapter();
+                }
+            } else if (state == GameState::PAUSED) {
+                if (pausedFromDuel) {
+                    if (key == SDLK_ESCAPE) { pausedFromDuel = false; state = GameState::DUEL_PLAYING; }
+                    else if (key == SDLK_r) startDuelMatch();
+                    else if (key == SDLK_c) { pausedFromDuel = false; state = GameState::DUEL_SELECT; audioManager.stopBgm(); }
+                    else if (key == SDLK_m) { pausedFromDuel = false; resetGame(); state = GameState::MENU; syncBgm(); }
+                } else {
+                    if (key == SDLK_ESCAPE) state = GameState::PLAYING;
+                    else if (key == SDLK_r) startNewRun(selectedCharacter);
+                    else if (key == SDLK_c) state = GameState::CHAR_SELECT;
+                    else if (key == SDLK_m) { resetGame(); state = GameState::MENU; syncBgm(); }
+                }
+            } else if (state == GameState::SHOP) {
+                if (key >= SDLK_1 && key <= SDLK_6) {
+                    buyOrSellShopItem(static_cast<int>(key - SDLK_1));
+                } else if (key >= SDLK_7 && key <= SDLK_9) {
+                    buyClutchItem(static_cast<int>(key - SDLK_7));
+                } else if (key == SDLK_s) {
+                    shopSellMode = !shopSellMode;
+                    shopStatusMsg = shopSellMode ? "已進入賣裝模式：按 1~5 賣出舊裝備" : "已切回購買模式";
+                    audioManager.playSfx("buy");
+                } else if (key == SDLK_x) {
+                    sellClutchItem();
+                } else if (key == SDLK_q && !shopBetweenWaves) {
+                    tryActivateStasis();
+                } else if (key == SDLK_SPACE || key == SDLK_RETURN) {
+                    closeShop();
+                } else if ((key == SDLK_b || key == SDLK_ESCAPE) && !shopBetweenWaves) {
+                    closeShop();
+                }
+            } else if (state == GameState::GAME_OVER || state == GameState::VICTORY) {
+                if (key == SDLK_r) startNewRun(selectedCharacter);
+                else if (key == SDLK_c) state = GameState::CHAR_SELECT;
+                else if (key == SDLK_m) { resetGame(); state = GameState::MENU; }
+                else if (key == SDLK_ESCAPE) running = false;
+            }
+        }
+    }
+
+    bool liveCombat = (state == GameState::PLAYING) || (state == GameState::SHOP && !shopBetweenWaves);
+    if (!config.smokeTest && liveCombat) {
+        const Uint8* keys = SDL_GetKeyboardState(nullptr);
+        Vec2 move{0.0f, 0.0f};
+        if (keys[SDL_SCANCODE_W] || keys[SDL_SCANCODE_UP])    move.y -= 1.0f;
+        if (keys[SDL_SCANCODE_S] || keys[SDL_SCANCODE_DOWN])  move.y += 1.0f;
+        if (keys[SDL_SCANCODE_A] || keys[SDL_SCANCODE_LEFT])  move.x -= 1.0f;
+        if (keys[SDL_SCANCODE_D] || keys[SDL_SCANCODE_RIGHT]) move.x += 1.0f;
+        player.setMoveInput(move);
+        player.setAimTarget(mouseLogicalPos);
+    }
+}
+
+void GameEngine::update(float dt) {
+    elapsedTime += dt;
+
+    if (state == GameState::MENU || state == GameState::HOW_TO_PLAY || state == GameState::CHAR_SELECT) {
+        reactor.update(dt);
+        particles.update(dt);
+        return;
+    }
+
+    if (state == GameState::DUEL_SELECT) {
+        reactor.update(dt);
+        particles.update(dt);
+        if (duelMode == DuelMode::NET_HOST || duelMode == DuelMode::NET_CLIENT) {
+            CharacterId myChar = (duelMode == DuelMode::NET_HOST) ? duelP1Char : duelP2Char;
+            networkManager.poll(dt, myChar, false, netMatchSeq);
+            if (duelMode == DuelMode::NET_HOST && networkManager.isConnected()) {
+                duelP2Char = networkManager.getLobbyState().clientChar;
+            } else if (duelMode == DuelMode::NET_CLIENT && networkManager.isConnected()) {
+                duelP1Char = networkManager.getLobbyState().hostChar;
+                if (networkManager.getLobbyState().matchStarted &&
+                    networkManager.getLobbyState().matchSeq != netMatchSeq) {
+                    netMatchSeq = networkManager.getLobbyState().matchSeq;
+                    startDuelMatch();
+                }
+            }
+        }
+        return;
+    }
+
+    if (state == GameState::DUEL_PLAYING) {
+        const Uint8* keys = config.smokeTest ? nullptr : SDL_GetKeyboardState(nullptr);
+        if (duelMode == DuelMode::NET_HOST) {
+            networkManager.poll(dt, duelP1Char, true, netMatchSeq);
+            NetInputPacket inPkt{};
+            if (networkManager.consumeLatestInput(inPkt)) {
+                duelManager.applyRemoteP2Input(inPkt, audioManager);
+            }
+            duelManager.updateHost(dt, keys, mouseLogicalPos, autoFireMode && mouseLeftDown, audioManager);
+            NetDuelSnapshot snap{};
+            duelManager.buildSnapshot(snap);
+            networkManager.sendSnapshot(snap);
+            if (networkManager.hasTimedOut()) {
+                state = GameState::DUEL_SELECT;
+                syncBgm();
+                return;
+            }
+        } else if (duelMode == DuelMode::NET_CLIENT) {
+            NetInputPacket pkt = clientQueuedInput;
+            pkt.seq = ++clientInputSeq;
+            pkt.moveX = 0.0f;
+            pkt.moveY = 0.0f;
+            if (keys) {
+                if (keys[SDL_SCANCODE_W] || keys[SDL_SCANCODE_UP])    pkt.moveY -= 1.0f;
+                if (keys[SDL_SCANCODE_S] || keys[SDL_SCANCODE_DOWN])  pkt.moveY += 1.0f;
+                if (keys[SDL_SCANCODE_A] || keys[SDL_SCANCODE_LEFT])  pkt.moveX -= 1.0f;
+                if (keys[SDL_SCANCODE_D] || keys[SDL_SCANCODE_RIGHT]) pkt.moveX += 1.0f;
+            }
+            pkt.aimX = mouseLogicalPos.x;
+            pkt.aimY = mouseLogicalPos.y;
+            if (autoFireMode && mouseLeftDown) pkt.actionMask |= NET_ACT_SHOOT;
+            pkt.selectedChar = static_cast<uint8_t>(duelP2Char);
+            networkManager.sendClientInput(pkt);
+            clientQueuedInput = NetInputPacket{};
+
+            networkManager.poll(dt, duelP2Char, true, netMatchSeq);
+            NetDuelSnapshot snap{};
+            if (networkManager.consumeLatestSnapshot(snap)) {
+                duelManager.applySnapshot(snap, audioManager);
+            }
+            duelManager.updateClientVisuals(dt, mouseLogicalPos);
+            if (networkManager.hasTimedOut()) {
+                state = GameState::DUEL_SELECT;
+                SDL_StartTextInput();
+                syncBgm();
+                return;
+            }
+        } else {
+            duelManager.update(dt, keys, audioManager);
+        }
+
+        if (duelManager.isMatchOver()) {
+            state = GameState::DUEL_OVER;
+            syncBgm();
+        } else {
+            syncBgm();
+        }
+        return;
+    }
+
+    if (state == GameState::DUEL_OVER) {
+        return;
+    }
+
+    // Mid-combat shop does NOT pause the game (live MOBA gear-swapping!)
+    bool liveCombat = (state == GameState::PLAYING) || (state == GameState::SHOP && !shopBetweenWaves);
+    if (!liveCombat) return;
+
+    shopManager.updateCooldowns(dt);
+
+    if (ultCutIn.active) {
+        ultCutIn.timer -= dt;
+        if (ultCutIn.timer <= 0.0f) {
+            ultCutIn.active = false;
+            ultCutIn.timer = 0.0f;
+        }
+    }
+
+    if (hitStopTimer > 0.0f) {
+        hitStopTimer = std::max(0.0f, hitStopTimer - dt);
+        return;
+    }
+
+    if (shakeTimer > 0.0f) {
+        shakeTimer = std::max(0.0f, shakeTimer - dt);
+        if (shakeTimer <= 0.0f) shakeIntensity = 0.0f;
+    }
+
+    reactor.update(dt);
+    player.update(dt);
+    particles.update(dt);
+
+    // Handle Revive Armor completion shockwave!
+    if (player.consumeJustFinishedRevive()) {
+        audioManager.playSfx("wave");
+        particles.spawnShockwave(player.getPos(), 200.0f, {255, 220, 75, 255}, Constants::COLOR_ACID, 0.42f);
+        particles.spawnFloatingText(player.getPos() + Vec2{0.0f, -26.0f}, "復活完成！", {255, 225, 85, 255}, 2, 1.0f);
+        for (auto& e : enemies) {
+            if (!e || !e->isAlive()) continue;
+            if (Vec2::distSq(player.getPos(), e->getPos()) <= 210.0f * 210.0f) {
+                Vec2 dir = (e->getPos() - player.getPos()).normalized();
+                if (dir.lengthSq() < 1e-4f) dir = {1.0f, 0.0f};
+                e->applyKnockback(dir * 360.0f);
+            }
+        }
+    }
+
+    // Spawn red telegraphed Ground Hazard Zones ONLY in Hard Mode!
+    if (hardMode) {
+        hazardSpawnTimer -= dt;
+        if (hazardSpawnTimer <= 0.0f) {
+            int ch = waveManager.getCurrentChapter();
+            hazardSpawnTimer = (ch == 1) ? 4.4f : (ch == 2 ? 3.6f : 3.0f);
+            particles.spawnHazardZone(player.getPos(), 62.0f, 1.25f, 24.0f + ch * 4.0f);
+        }
+    }
+
+    // Resolve detonating hazard zones
+    for (auto& hz : particles.getHazardZones()) {
+        if (!hz.detonated && hz.timer <= 0.0f) {
+            hz.detonated = true;
+            particles.spawnShockwave(hz.center, hz.radius, Constants::COLOR_DANGER, Constants::COLOR_ELECTRIC, 0.28f);
+            particles.spawnBurst(hz.center, 12, Constants::COLOR_DANGER, 70.0f, 200.0f, 0.18f, 0.38f, 3.8f);
+            audioManager.playSfx("combust");
+            float rSum = hz.radius + player.getRadius() * 0.6f;
+            if (Vec2::distSq(player.getPos(), hz.center) <= rSum * rSum) {
+                applyPlayerDamage(hz.damage);
+            }
+        }
+    }
+
+    if (player.isDashing()) {
+        afterimageSpawnTimer -= dt;
+        if (afterimageSpawnTimer <= 0.0f) {
+            afterimageSpawnTimer = 0.035f;
+            particles.spawnAfterimage(player.getPos(), player.getRadius(), player.getProfile().accentColor, 0.22f);
+        }
+    } else {
+        afterimageSpawnTimer = 0.0f;
+    }
+
+    // Continuous shooting ONLY when Auto-Fire Mode is enabled in Main Menu settings!
+    if (autoFireMode && mouseLeftDown && state == GameState::PLAYING) {
+        fireSingleShot();
+    }
+
+    const size_t beforeSpawn = pendingEnemies.size();
+    WaveSpawnContext spawnCtx{
+        [this](std::unique_ptr<Enemy> minion) {
+            pendingEnemies.push_back(std::move(minion));
+            ++enemiesSpawned;
+        },
+        [this](std::unique_ptr<Projectile> enemyProj) {
+            pendingProjectiles.push_back(std::move(enemyProj));
+        },
+        [this](Vec2 center, float radius, float chargeTime, float damage) {
+            particles.spawnHazardZone(center, radius, chargeTime, damage);
+        },
+        [this](Vec2 center, float radius, float healAmount) {
+            int healedCount = 0;
+            for (auto& ally : enemies) {
+                if (!ally || !ally->isAlive()) continue;
+                float r = radius + ally->getRadius();
+                if (Vec2::distSq(center, ally->getPos()) <= r * r && ally->getHp() < ally->getMaxHp()) {
+                    ally->heal(ally->isBoss() ? (healAmount * 1.6f) : healAmount);
+                    ++healedCount;
+                }
+            }
+            if (healedCount > 0) {
+                particles.spawnShockwave(center, radius * 0.55f, Constants::COLOR_ACID, Constants::COLOR_WHITE, 0.30f);
+                particles.spawnFloatingText(center + Vec2{0.0f, -18.0f},
+                                            "群體治療 +" + std::to_string(static_cast<int>(std::round(healAmount))),
+                                            Constants::COLOR_ACID, 1, 0.75f);
+            }
+        },
+        [this]() {
+            return player.getPos();
+        },
+        [this]() {
+            waveManager.notifyBossBurst(6.0f);
+            audioManager.playSfx("combust");
+            addScreenShake(8.0f, 0.30f);
+            particles.spawnFloatingText(reactor.getPos() + Vec2{0.0f, -72.0f},
+                                        "魔王爆裂！四散小史萊姆回包襲來！",
+                                        Constants::COLOR_ELECTRIC, 2, 1.35f);
+        }
+    };
+    waveManager.update(dt, enemies, pendingEnemies, spawnCtx);
+    enemiesSpawned += static_cast<int>(pendingEnemies.size() - beforeSpawn);
+
+    for (auto& proj : projectiles) {
+        if (!proj || !proj->isAlive()) continue;
+        proj->update(dt);
+
+        if (proj->isEnemyProjectile() && proj->isAlive()) {
+            // Check enemy projectile vs ReactorCore
+            float hitDist = proj->getRadius() + reactor.getRadius();
+            if (Vec2::distSq(proj->getPos(), reactor.getPos()) <= hitDist * hitDist) {
+                applyReactorDamage(proj->getDamage());
+                particles.spawnBurst(proj->getPos(), 8, Constants::COLOR_DANGER, 50.0f, 150.0f, 0.18f, 0.35f, 3.5f);
+                proj->kill();
+            } else {
+                // Check enemy projectile vs Player!
+                float pHitDist = proj->getRadius() + player.getRadius();
+                if (Vec2::distSq(proj->getPos(), player.getPos()) <= pHitDist * pHitDist) {
+                    applyPlayerDamage(proj->getDamage() * 1.4f);
+                    proj->kill();
+                }
+            }
+        }
+    }
+
+    reactionSystem.update(dt, enemies, particles);
+
+    for (auto& enemy : enemies) {
+        if (!enemy || !enemy->isAlive()) continue;
+        enemy->update(dt);
+        if (!enemy->isAlive()) continue;
+
+        if (enemy->isBoss()) {
+            if (auto* boss = dynamic_cast<BossSlime*>(enemy.get())) {
+                if (boss->consumeEnrageEvent()) {
+                    audioManager.playSfx("ult");
+                    addScreenShake(8.0f, 0.28f);
+                    particles.spawnShockwave(boss->getPos(), 210.0f, Constants::COLOR_DANGER, Constants::COLOR_ELECTRIC, 0.45f);
+                    particles.spawnFloatingText(boss->getPos() + Vec2{0.0f, -56.0f},
+                                                "魔王狂暴！減傷護盾＋四角精英增援！",
+                                                Constants::COLOR_ELECTRIC, 2, 1.35f);
+                }
+            }
+        }
+
+        // Enemy vs ReactorCore
+        float hitDist = enemy->getRadius() + reactor.getRadius();
+        if (Vec2::distSq(enemy->getPos(), reactor.getPos()) <= hitDist * hitDist) {
+            if (enemy->isBoss()) {
+                applyReactorDamage(enemy->getContactDamage() * 0.65f);
+                Vec2 away = (enemy->getPos() - reactor.getPos()).normalized();
+                if (away.lengthSq() < 1e-4f) away = {0.0f, -1.0f};
+                enemy->applyKnockback(away * 340.0f);
+                particles.spawnBurst(reactor.getPos(), 14, Constants::COLOR_DANGER, 80.0f, 220.0f, 0.20f, 0.42f, 4.2f);
+            } else {
+                applyReactorDamage(enemy->getContactDamage());
+                particles.spawnBurst(enemy->getPos(), 10, Constants::COLOR_DANGER, 60.0f, 180.0f, 0.20f, 0.40f, 4.0f);
+                enemy->kill();
+                continue;
+            }
+        }
+
+        // Enemy vs Player (contact damages player & knocks enemy away)
+        float pHit = enemy->getRadius() + player.getRadius() - 3.0f;
+        if (Vec2::distSq(enemy->getPos(), player.getPos()) <= pHit * pHit) {
+            applyPlayerDamage(enemy->getContactDamage() * 0.9f);
+            Vec2 push = (enemy->getPos() - player.getPos()).normalized();
+            if (push.lengthSq() < 1e-4f) push = {1.0f, 0.0f};
+            enemy->applyKnockback(push * 210.0f);
+        }
+    }
+
+    reactionSystem.processCollisions(
+        projectiles, enemies, particles,
+        player.getDamageMult(), player.getReactionRadiusMult(), player.getExtraChainJumps(),
+        score,
+        [this](ReactionType r) {
+            switch (r) {
+                case ReactionType::ELECTRO_CHARGE: audioManager.playSfx("electro"); addScreenShake(3.0f, 0.12f); break;
+                case ReactionType::COMBUSTION:     audioManager.playSfx("combust"); addScreenShake(7.5f, 0.22f); break;
+                case ReactionType::STEAM_BLAST:    audioManager.playSfx("steam");   addScreenShake(3.5f, 0.14f); break;
+                case ReactionType::OVERLOAD:       audioManager.playSfx("electro"); addScreenShake(6.0f, 0.18f); break;
+                case ReactionType::CORROSION:      audioManager.playSfx("steam");   break;
+                case ReactionType::ELECTROLYSIS:   audioManager.playSfx("combust"); addScreenShake(4.5f, 0.15f); break;
+                case ReactionType::NONE:
+                default: break;
+            }
+        },
+        [this](int goldAmount, Vec2 /*pos*/) {
+            shopManager.addGold(goldAmount);
+            audioManager.playSfx("coin");
+        }
+    );
+
+    for (const auto& enemy : enemies) {
+        if (enemy && !enemy->isAlive() && enemy->getHp() <= 0.0f) {
+            if (enemy->isRift()) {
+                audioManager.playSfx("ult");
+                addScreenShake(5.5f, 0.22f);
+                particles.spawnShockwave(enemy->getPos(), 220.0f, {180, 90, 255, 255}, Constants::COLOR_REACTOR, 0.40f);
+                particles.spawnFloatingText(enemy->getPos() + Vec2{0.0f, -24.0f},
+                                            "虛空黑洞摧毀！震退周圍！", {215, 145, 255, 255}, 2, 1.1f);
+                for (auto& other : enemies) {
+                    if (!other || !other->isAlive() || other->isRift()) continue;
+                    if (Vec2::distSq(enemy->getPos(), other->getPos()) <= 230.0f * 230.0f) {
+                        Vec2 push = (other->getPos() - enemy->getPos()).normalized();
+                        if (push.lengthSq() < 1e-4f) push = {1.0f, 0.0f};
+                        other->applyKnockback(push * 380.0f);
+                    }
+                }
+            }
+            trySpawnPowerUp(enemy->getPos());
+        }
+    }
+
+    for (auto& pu : powerUps) {
+        if (!pu || !pu->isAlive()) continue;
+        pu->update(dt);
+        if (!pu->isAlive()) continue;
+        float pickupDist = player.getRadius() + pu->getRadius() + 4.0f;
+        if (Vec2::distSq(player.getPos(), pu->getPos()) <= pickupDist * pickupDist) {
+            collectPowerUp(*pu);
+        }
+    }
+
+    flushPendingAndCleanup();
+
+    if (reactor.isDestroyed()) {
+        checkAndRecordHighScore();
+        audioManager.stopBgm();
+        audioManager.playSfx("gameover");
+        state = GameState::GAME_OVER;
+        mouseLeftDown = false;
+        return;
+    }
+
+    if (waveManager.isWaveComplete(enemies)) {
+        mouseLeftDown = false;
+        if (waveManager.getCurrentWave() >= WaveManager::MAX_WAVES) {
+            audioManager.playSfx("victory");
+            if (waveManager.isFinalChapter()) {
+                checkAndRecordHighScore();
+                audioManager.stopBgm();
+                state = GameState::VICTORY;
+            } else {
+                lastChapterBonusGold = 45 + 15 * waveManager.getCurrentChapter();
+                shopManager.addGold(lastChapterBonusGold);
+                state = GameState::CHAPTER_CLEAR;
+            }
+        } else {
+            audioManager.playSfx("wave");
+            openShop(true);
+        }
+    }
+}
+
+void GameEngine::flushPendingAndCleanup() {
+    if (!pendingProjectiles.empty()) {
+        for (auto& p : pendingProjectiles) projectiles.push_back(std::move(p));
+        pendingProjectiles.clear();
+    }
+    if (!pendingEnemies.empty()) {
+        for (auto& e : pendingEnemies) enemies.push_back(std::move(e));
+        pendingEnemies.clear();
+    }
+    if (!pendingPowerUps.empty()) {
+        for (auto& pu : pendingPowerUps) powerUps.push_back(std::move(pu));
+        pendingPowerUps.clear();
+    }
+
+    projectiles.erase(
+        std::remove_if(projectiles.begin(), projectiles.end(),
+                       [](const std::unique_ptr<Projectile>& p) { return !p || !p->isAlive(); }),
+        projectiles.end());
+    enemies.erase(
+        std::remove_if(enemies.begin(), enemies.end(),
+                       [](const std::unique_ptr<Enemy>& e) { return !e || !e->isAlive(); }),
+        enemies.end());
+    powerUps.erase(
+        std::remove_if(powerUps.begin(), powerUps.end(),
+                       [](const std::unique_ptr<PowerUp>& pu) { return !pu || !pu->isAlive(); }),
+        powerUps.end());
+}
+
+void GameEngine::render() {
+    SDL_SetRenderDrawColor(renderer,
+        Constants::COLOR_BG.r,
+        Constants::COLOR_BG.g,
+        Constants::COLOR_BG.b,
+        Constants::COLOR_BG.a);
+    SDL_RenderClear(renderer);
+
+    if (state == GameState::DUEL_SELECT) {
+        uiManager.renderDuelSelectScreen(
+            renderer, textureManager, duelP1Char, duelP2Char, duelMode,
+            netIpInput, networkManager.isConnected(), networkManager.getStatusText(),
+            networkManager.getDiscoveredRooms(), mouseLogicalPos, elapsedTime);
+        SDL_RenderPresent(renderer);
+        return;
+    }
+
+    if (state == GameState::DUEL_PLAYING || state == GameState::DUEL_OVER ||
+        (state == GameState::PAUSED && pausedFromDuel)) {
+        if (SDL_Texture* arenaBg = textureManager.get("arena_bg")) {
+            SDL_RenderCopy(renderer, arenaBg, nullptr, nullptr);
+        } else {
+            RenderUtils::drawBackgroundGrid(renderer, Constants::SCREEN_WIDTH, Constants::SCREEN_HEIGHT);
+        }
+        duelManager.render(renderer, textureManager, uiManager, mouseLogicalPos, audioManager.isMuted());
+        if (state == GameState::PAUSED) {
+            uiManager.renderPauseOverlay(renderer);
+        } else if (state == GameState::DUEL_OVER) {
+            uiManager.renderDuelEndScreen(
+                renderer, textureManager,
+                duelManager.getWinner() == TeamSide::BLUE,
+                duelManager.isP2Ai(),
+                duelManager.getP1().hero.getProfile().id,
+                duelManager.getP2().hero.getProfile().id,
+                duelManager.getP1().kills,
+                duelManager.getP2().kills,
+                duelManager.getP1().minionKills,
+                duelManager.getP2().minionKills,
+                duelManager.getMatchTime());
+        }
+        SDL_RenderPresent(renderer);
+        return;
+    }
+
+    if (shakeTimer > 0.0f && state == GameState::PLAYING) {
+        int ox = static_cast<int>(std::sin(elapsedTime * 73.0f) * shakeIntensity);
+        int oy = static_cast<int>(std::cos(elapsedTime * 89.0f) * shakeIntensity);
+        SDL_Rect vp{ox, oy, Constants::SCREEN_WIDTH, Constants::SCREEN_HEIGHT};
+        SDL_RenderSetViewport(renderer, &vp);
+    }
+
+    // Render illustrated magical meadow arena background + Chapter atmosphere tint
+    if (SDL_Texture* arenaBg = textureManager.get("arena_bg")) {
+        SDL_RenderCopy(renderer, arenaBg, nullptr, nullptr);
+    } else {
+        RenderUtils::drawBackgroundGrid(renderer, Constants::SCREEN_WIDTH, Constants::SCREEN_HEIGHT);
+    }
+    ChapterConfig chap = WaveManager::getChapterConfig(waveManager.getCurrentChapter());
+    if (chap.atmosphereTint.a > 0) {
+        SDL_SetRenderDrawColor(renderer, chap.atmosphereTint.r, chap.atmosphereTint.g,
+                               chap.atmosphereTint.b, chap.atmosphereTint.a);
+        SDL_Rect full{0, 0, Constants::SCREEN_WIDTH, Constants::SCREEN_HEIGHT};
+        SDL_RenderFillRect(renderer, &full);
+    }
+
+    particles.renderGroundEffects(renderer);
+    reactor.render(renderer);
+
+    for (const auto& enemy : enemies) {
+        if (enemy && enemy->isAlive()) enemy->render(renderer);
+    }
+    for (const auto& proj : projectiles) {
+        if (proj && proj->isAlive()) proj->render(renderer);
+    }
+    for (const auto& pu : powerUps) {
+        if (pu && pu->isAlive()) pu->render(renderer);
+    }
+    if (state != GameState::MENU && state != GameState::HOW_TO_PLAY && state != GameState::CHAR_SELECT) {
+        player.renderWithSprite(renderer, textureManager, mouseLogicalPos);
+    }
+    particles.renderOverlayEffects(renderer);
+    uiManager.renderFloatingTexts(renderer, particles);
+
+    SDL_RenderSetViewport(renderer, nullptr);
+
+    if (state == GameState::MENU) {
+        uiManager.renderMenu(renderer, textureManager, mouseLogicalPos, highScore, hardMode, autoFireMode, audioManager.isMuted(), elapsedTime);
+    } else if (state == GameState::HOW_TO_PLAY) {
+        uiManager.renderHowToPlay(renderer, textureManager, mouseLogicalPos, elapsedTime);
+    } else if (state == GameState::CHAR_SELECT) {
+        uiManager.renderCharacterSelect(renderer, textureManager, mouseLogicalPos, elapsedTime);
+    } else {
+        uiManager.renderEdgeWarnings(renderer, enemies, elapsedTime);
+        uiManager.renderHUD(renderer, reactor, player, waveManager, reactionSystem, shopManager, enemies, textureManager,
+                            score, highScore, audioManager.isMuted(), hardMode);
+        if (state == GameState::PLAYING && ultCutIn.active) {
+            uiManager.renderUltCutIn(renderer, ultCutIn, textureManager);
+        } else if (state == GameState::SHOP) {
+            uiManager.renderShopScreen(renderer, shopManager, player, reactor, textureManager,
+                                       waveManager.getCurrentWave(), shopBetweenWaves, shopSellMode, shopStatusMsg, mouseLogicalPos);
+        } else if (state == GameState::CHAPTER_CLEAR) {
+            uiManager.renderChapterClearScreen(renderer, textureManager, player,
+                                               waveManager.getCurrentChapter(), lastChapterBonusGold,
+                                               score, shopManager.getGold(), mouseLogicalPos);
+        } else if (state == GameState::PAUSED) {
+            uiManager.renderPauseOverlay(renderer);
+        } else if (state == GameState::GAME_OVER) {
+            uiManager.renderEndScreen(renderer, false, score, highScore, isNewRecord,
+                                      waveManager.getCurrentChapter(), waveManager.getCurrentWave(),
+                                      reactionSystem.getMaxCombo(), reactionSystem.getStats());
+        } else if (state == GameState::VICTORY) {
+            uiManager.renderEndScreen(renderer, true, score, highScore, isNewRecord,
+                                      waveManager.getCurrentChapter(), waveManager.getCurrentWave(),
+                                      reactionSystem.getMaxCombo(), reactionSystem.getStats());
+        }
+    }
+
+    SDL_RenderPresent(renderer);
+}
+
+void GameEngine::resetGame() {
+    reactor.reset();
+    reactor.setMaxHp(Constants::REACTOR_MAX_HP + player.getProfile().reactorMaxHpBonus);
+    player.reset();
+    waveManager.reset();
+    particles.clear();
+    reactionSystem.reset();
+    shopManager.reset();
+    shopBetweenWaves = false;
+    shopStatusMsg.clear();
+    ultCutIn.active = false;
+    ultCutIn.timer = 0.0f;
+    hitStopTimer = 0.0f;
+    hazardSpawnTimer = 3.5f;
+    lastChapterBonusGold = 0;
+    projectiles.clear();
+    pendingProjectiles.clear();
+    enemies.clear();
+    pendingEnemies.clear();
+    powerUps.clear();
+    pendingPowerUps.clear();
+    powerUpDropCounter = 0;
+    score = 0;
+    isNewRecord = false;
+    shakeTimer = 0.0f;
+    shakeIntensity = 0.0f;
+    mouseLeftDown = false;
+    projectilesSpawned = 0;
+    enemiesSpawned = 0;
+    powerUpsCollected = 0;
+}
+
+void GameEngine::shutdown() {
+    SDL_StopTextInput();
+    networkManager.disconnect();
+    projectiles.clear();
+    pendingProjectiles.clear();
+    enemies.clear();
+    pendingEnemies.clear();
+    powerUps.clear();
+    pendingPowerUps.clear();
+    particles.clear();
+    audioManager.shutdown();
+    uiManager.shutdown();
+    textureManager.shutdown();
+
+    if (renderer) {
+        SDL_DestroyRenderer(renderer);
+        renderer = nullptr;
+    }
+    if (window) {
+        SDL_DestroyWindow(window);
+        window = nullptr;
+    }
+    if (initialized) {
+        SDL_Quit();
+        initialized = false;
+    }
+}

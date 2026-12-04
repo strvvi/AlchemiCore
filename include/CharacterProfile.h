@@ -1,0 +1,92 @@
+#pragma once
+
+#include "Constants.h"
+#include "ElementType.h"
+#include <SDL.h>
+
+struct CharacterProfile {
+    CharacterId id;
+    const char* spriteKey;
+    const char* name;
+    const char* weaponLabel;
+    const char* passiveDesc;
+    const char* skillName;
+    const char* skillDesc;
+    SDL_Color accentColor;
+    SDL_Color secondaryColor;
+
+    float fireRateMult;
+    float moveSpeedMult;
+    float damageMult;
+    float reactionRadiusMult;
+    float reactorMaxHpBonus;
+    int extraChainJumps;
+    float cooldownMult;
+    float skillCooldown;
+
+    int statOffense; // 1..5
+    int statSpeed;   // 1..5
+    int statDefense; // 1..5
+};
+
+inline CharacterProfile getCharacterProfile(CharacterId id) {
+    switch (id) {
+        case CharacterId::CHIIKAWA:
+            return {
+                CharacterId::CHIIKAWA,
+                "chiikawa",
+                "吉伊卡哇",
+                "粉紅討伐棒",
+                "核心血量上限 +25｜反應範圍 +15%",
+                "右鍵技能 [右鍵/E]",
+                "擊退周圍敵人並回復核心 10 HP",
+                {255, 140, 175, 255},
+                Constants::COLOR_FIRE,
+                1.02f, 1.00f, 1.08f, 1.15f, 25.0f, 0, 1.00f, 7.5f,
+                3, 3, 5
+            };
+        case CharacterId::HACHIWARE:
+            return {
+                CharacterId::HACHIWARE,
+                "hachiware",
+                "小八貓",
+                "藍色討伐棒",
+                "感電多跳 +2 隻｜反應範圍 +20%",
+                "右鍵技能 [右鍵/E]",
+                "範圍水波傷害＋產生減速區域",
+                {95, 185, 255, 255},
+                Constants::COLOR_REACTOR,
+                1.10f, 1.05f, 1.05f, 1.20f, 10.0f, 2, 1.00f, 7.0f,
+                4, 4, 4
+            };
+        case CharacterId::USAGI:
+            return {
+                CharacterId::USAGI,
+                "usagi",
+                "烏薩奇",
+                "黃色討伐棒",
+                "傷害 +20%｜攻速 +20%",
+                "右鍵技能 [右鍵/E]",
+                "朝游標方向瞬移並電擊路徑敵人",
+                {255, 205, 55, 255},
+                Constants::COLOR_FIRE,
+                1.20f, 1.10f, 1.20f, 1.05f, 0.0f, 1, 1.00f, 6.0f,
+                5, 5, 2
+            };
+        case CharacterId::MOMONGA:
+        default:
+            return {
+                CharacterId::MOMONGA,
+                "momonga",
+                "小桃鼠",
+                "可愛飛鼠",
+                "跑速 +20%｜技能與衝刺冷卻 -20%",
+                "右鍵技能 [右鍵/E]",
+                "開啟 4.5 秒核心護盾＋敵人易傷",
+                {155, 225, 255, 255},
+                {255, 165, 210, 255},
+                1.05f, 1.20f, 1.00f, 1.10f, 15.0f, 0, 0.80f, 8.5f,
+                3, 5, 4
+            };
+    }
+}

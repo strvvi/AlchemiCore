@@ -1,0 +1,29 @@
+#pragma once
+
+#include "ElementType.h"
+#include "GameObject.h"
+#include <deque>
+
+class Projectile : public GameObject {
+public:
+    Projectile(Vec2 startPos,
+               Vec2 dir,
+               ElementType elem,
+               float dmg,
+               float speed = Constants::PROJECTILE_SPEED,
+               bool isEnemyProj = false);
+
+    void update(float dt) override;
+    void render(SDL_Renderer* renderer) const override;
+
+    ElementType getElement() const { return element; }
+    float getDamage() const { return damage; }
+    bool isEnemyProjectile() const { return enemyOwned; }
+
+private:
+    ElementType element;
+    float damage;
+    float lifetime;
+    bool enemyOwned = false;
+    std::deque<Vec2> trail;
+};
