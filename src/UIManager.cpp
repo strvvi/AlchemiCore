@@ -664,24 +664,28 @@ SDL_Rect UIManager::getStartButtonRect() const {
     return {Constants::SCREEN_WIDTH / 2 - 470, 532, 300, 52};
 }
 
-SDL_Rect UIManager::getDuelModeButtonRect() const {
+SDL_Rect UIManager::getCoopModeButtonRect() const {
     return {Constants::SCREEN_WIDTH / 2 - 150, 532, 300, 52};
 }
 
-SDL_Rect UIManager::getHelpButtonRect() const {
+SDL_Rect UIManager::getDuelModeButtonRect() const {
     return {Constants::SCREEN_WIDTH / 2 + 170, 532, 300, 52};
 }
 
+SDL_Rect UIManager::getHelpButtonRect() const {
+    return {Constants::SCREEN_WIDTH / 2 - 470, 600, 224, 44};
+}
+
 SDL_Rect UIManager::getDifficultyButtonRect() const {
-    return {Constants::SCREEN_WIDTH / 2 - 470, 600, 300, 44};
+    return {Constants::SCREEN_WIDTH / 2 - 232, 600, 224, 44};
 }
 
 SDL_Rect UIManager::getAutoFireButtonRect() const {
-    return {Constants::SCREEN_WIDTH / 2 - 150, 600, 300, 44};
+    return {Constants::SCREEN_WIDTH / 2 + 6, 600, 224, 44};
 }
 
 SDL_Rect UIManager::getAudioButtonRect() const {
-    return {Constants::SCREEN_WIDTH / 2 + 170, 600, 300, 44};
+    return {Constants::SCREEN_WIDTH / 2 + 244, 600, 226, 44};
 }
 
 SDL_Rect UIManager::getHelpBackButtonRect() const {
@@ -693,6 +697,7 @@ SDL_Rect UIManager::getHelpStartButtonRect() const {
 }
 
 bool UIManager::hitTestStartButton(Vec2 mousePos) const { return pointInRect(mousePos, getStartButtonRect()); }
+bool UIManager::hitTestCoopModeButton(Vec2 mousePos) const { return pointInRect(mousePos, getCoopModeButtonRect()); }
 bool UIManager::hitTestDuelModeButton(Vec2 mousePos) const { return pointInRect(mousePos, getDuelModeButtonRect()); }
 bool UIManager::hitTestHelpButton(Vec2 mousePos) const { return pointInRect(mousePos, getHelpButtonRect()); }
 bool UIManager::hitTestDifficultyButton(Vec2 mousePos) const { return pointInRect(mousePos, getDifficultyButtonRect()); }
@@ -745,29 +750,33 @@ void UIManager::renderMenu(SDL_Renderer* renderer,
              Constants::SCREEN_WIDTH / 2, 466, Constants::COLOR_TEXT_DIM, 1, true);
 
     SDL_Rect startBtn = getStartButtonRect();
-    SDL_Rect duelBtn = getDuelModeButtonRect();
-    SDL_Rect helpBtn = getHelpButtonRect();
-    SDL_Rect diffBtn = getDifficultyButtonRect();
-    SDL_Rect fireBtn = getAutoFireButtonRect();
+    SDL_Rect coopBtn  = getCoopModeButtonRect();
+    SDL_Rect duelBtn  = getDuelModeButtonRect();
+    SDL_Rect helpBtn  = getHelpButtonRect();
+    SDL_Rect diffBtn  = getDifficultyButtonRect();
+    SDL_Rect fireBtn  = getAutoFireButtonRect();
     SDL_Rect audioBtn = getAudioButtonRect();
 
+    // Top Row: 3 Main Game Modes side-by-side!
     drawButton(renderer, startBtn, "單人故事闖關 [SPACE]", Constants::COLOR_REACTOR, pointInRect(mousePos, startBtn), 2);
+    drawButton(renderer, coopBtn,  "雙人合作闖關 [C]",     Constants::COLOR_ACID,    pointInRect(mousePos, coopBtn), 2);
     drawButton(renderer, duelBtn,  "雙人推塔對決 [V]",     {255, 115, 155, 255},     pointInRect(mousePos, duelBtn), 2);
-    drawButton(renderer, helpBtn,  "玩法與技能說明 [H]",   Constants::COLOR_ELECTRIC, pointInRect(mousePos, helpBtn), 2);
 
-    // 3-Button Settings Row on Main Menu
+    // Bottom Row: Help + 3 Settings Toggles
+    drawButton(renderer, helpBtn, "玩法與技能說明 [H]", Constants::COLOR_ELECTRIC, pointInRect(mousePos, helpBtn), 1);
+
     drawButton(renderer, diffBtn,
-               hardMode ? "難度：困難(紅圈開) [D]" : "難度：普通(無紅圈) [D]",
+               hardMode ? "難度：困難(紅圈) [D]" : "難度：普通(無圈) [D]",
                hardMode ? Constants::COLOR_DANGER : Constants::COLOR_ACID,
                pointInRect(mousePos, diffBtn), 1);
 
     drawButton(renderer, fireBtn,
-               autoFireMode ? "連擊模式：開(按住連射) [F]" : "連擊模式：關(單點射擊) [F]",
+               autoFireMode ? "連擊：開(連射) [F]" : "連擊：關(單點) [F]",
                autoFireMode ? Constants::COLOR_ELECTRIC : Constants::COLOR_REACTOR,
                pointInRect(mousePos, fireBtn), 1);
 
     drawButton(renderer, audioBtn,
-               audioMuted ? "音效與音樂：靜音 [M]" : "音效與音樂：開啟 [M]",
+               audioMuted ? "音樂音效：靜音 [M]" : "音樂音效：開啟 [M]",
                audioMuted ? Constants::COLOR_TEXT_DIM : Constants::COLOR_ACID,
                pointInRect(mousePos, audioBtn), 1);
 
@@ -1290,6 +1299,120 @@ void UIManager::renderEndScreen(SDL_Renderer* renderer,
 
     drawText(renderer, "按 [R] 再戰一場   ｜   [C] 更換討伐夥伴   ｜   [M] 返回主選單",
              Constants::SCREEN_WIDTH / 2, 482, Constants::COLOR_REACTOR, 2, true);
+}
+
+int UIManager::hitTestCoopNetTab(Vec2 mousePos) const {
+    SDL_Rect t0{Constants::SCREEN_WIDTH / 2 - 390, 86, 370, 40};
+    SDL_Rect t1{Constants::SCREEN_WIDTH / 2 + 20,  86, 370, 40};
+    if (pointInRect(mousePos, t0)) return 0;
+    if (pointInRect(mousePos, t1)) return 1;
+    return -1;
+}
+
+void UIManager::renderCoopSelectScreen(SDL_Renderer* renderer,
+                                       const TextureManager& textures,
+                                       CharacterId p1Char,
+                                       CharacterId p2Char,
+                                       bool isHostTab,
+                                       bool hardMode,
+                                       const std::string& netIpInput,
+                                       bool netConnected,
+                                       const std::string& netStatus,
+                                       const std::vector<DiscoveredRoom>& discoveredRooms,
+                                       Vec2 mousePos,
+                                       float menuTime) const {
+    drawMenuBackdrop(renderer, textures);
+
+    drawText(renderer, "雙人連線合作闖關｜共同守護反應爐", Constants::SCREEN_WIDTH / 2, 22, Constants::COLOR_ACID, 3, true);
+
+    SDL_Rect t0{Constants::SCREEN_WIDTH / 2 - 390, 86, 370, 40};
+    SDL_Rect t1{Constants::SCREEN_WIDTH / 2 + 20,  86, 370, 40};
+    drawButton(renderer, t0, "區網建房（P1 主機）", isHostTab ? Constants::COLOR_REACTOR : Constants::COLOR_TEXT_DIM,
+               isHostTab || pointInRect(mousePos, t0), 1);
+    drawButton(renderer, t1, "區網加入（P2 連線）", !isHostTab ? Constants::COLOR_ACID : Constants::COLOR_TEXT_DIM,
+               !isHostTab || pointInRect(mousePos, t1), 1);
+
+    SDL_Rect p1Box{48, 138, 566, 396};
+    SDL_Rect p2Box{666, 138, 566, 396};
+    drawPanel(renderer, p1Box, Constants::COLOR_REACTOR, false, 232);
+    drawPanel(renderer, p2Box, Constants::COLOR_ACID, false, 232);
+
+    drawText(renderer, isHostTab ? "P1 主機夥伴｜你（A / D 或滑鼠點選）" : "P1 主機夥伴｜房主（自動同步）",
+             p1Box.x + p1Box.w / 2, p1Box.y + 14, Constants::COLOR_REACTOR, 2, true);
+    drawText(renderer, !isHostTab ? "P2 連線夥伴｜你（← / → 或滑鼠點選）" : "P2 連線夥伴｜隊友（自動同步）",
+             p2Box.x + p2Box.w / 2, p2Box.y + 14, Constants::COLOR_ACID, 2, true);
+
+    constexpr CharacterId ids[4] = {
+        CharacterId::CHIIKAWA, CharacterId::HACHIWARE, CharacterId::USAGI, CharacterId::MOMONGA
+    };
+    for (int i = 0; i < 4; ++i) {
+        CharacterProfile cp = getCharacterProfile(ids[i]);
+        float bob = std::sin(menuTime * 3.5f + i) * 3.0f;
+
+        bool sel1 = (p1Char == ids[i]);
+        SDL_Rect r1{84 + i * 124, 196, 108, 104};
+        drawPanel(renderer, r1, sel1 ? Constants::COLOR_REACTOR : Constants::COLOR_TEXT_DIM, sel1, sel1 ? 245 : 170);
+        textures.drawSprite(renderer, cp.spriteKey, {static_cast<float>(r1.x + 54), static_cast<float>(r1.y + 46) + (sel1 ? bob : 0.0f)}, 80.0f, 80.0f);
+        drawText(renderer, cp.name, r1.x + 54, r1.y + 80, sel1 ? Constants::COLOR_WHITE : Constants::COLOR_TEXT_DIM, 1, true);
+
+        bool sel2 = (p2Char == ids[i]);
+        SDL_Rect r2{696 + i * 124, 196, 108, 104};
+        drawPanel(renderer, r2, sel2 ? Constants::COLOR_ACID : Constants::COLOR_TEXT_DIM, sel2, sel2 ? 245 : 170);
+        textures.drawSprite(renderer, cp.spriteKey, {static_cast<float>(r2.x + 54), static_cast<float>(r2.y + 46) + (sel2 ? bob : 0.0f)}, 80.0f, 80.0f);
+        drawText(renderer, cp.name, r2.x + 54, r2.y + 80, sel2 ? Constants::COLOR_WHITE : Constants::COLOR_TEXT_DIM, 1, true);
+    }
+
+    CharacterProfile prof1 = getCharacterProfile(p1Char);
+    CharacterProfile prof2 = getCharacterProfile(p2Char);
+    drawText(renderer, std::string("已選：") + prof1.name + "｜" + prof1.passiveDesc, p1Box.x + 24, 314, prof1.accentColor, 1, false);
+    drawText(renderer, std::string("大招：") + prof1.skillDesc, p1Box.x + 24, 338, Constants::COLOR_WHITE, 1, false);
+    drawText(renderer, std::string("已選：") + prof2.name + "｜" + prof2.passiveDesc, p2Box.x + 24, 314, prof2.accentColor, 1, false);
+    drawText(renderer, std::string("大招：") + prof2.skillDesc, p2Box.x + 24, 338, Constants::COLOR_WHITE, 1, false);
+
+    drawText(renderer, "【雙方完整鍵鼠操控（與單人闖關完全相同）】", p1Box.x + 24, 376, Constants::COLOR_REACTOR, 1, false);
+    drawText(renderer, "移動：W A S D   ｜   自由瞄準射擊：滑鼠游標＋左鍵", p1Box.x + 24, 404, Constants::COLOR_WHITE, 1, false);
+    drawText(renderer, "切元素：1~4 / 滾輪  ｜  大招：右鍵 / E  ｜  衝刺：空白鍵", p1Box.x + 24, 432, Constants::COLOR_WHITE, 1, false);
+    drawText(renderer, "凝時金身：Q  ｜  個人即時商店：B / Tab（不卡隊友、可秒換裝）", p1Box.x + 24, 460, Constants::COLOR_ELECTRIC, 1, false);
+
+    drawText(renderer, "【雙人合作專屬規則】", p2Box.x + 24, 376, Constants::COLOR_ACID, 1, false);
+    drawText(renderer, "- 合體反應：一人鋪屬性、一人打引爆可直接觸發六大化學反應！", p2Box.x + 24, 404, Constants::COLOR_WHITE, 1, false);
+    drawText(renderer, "- 倒地救援：倒地 10 秒復活，隊友走進救援圈只需 2.5 秒拉起！", p2Box.x + 24, 432, Constants::COLOR_WHITE, 1, false);
+    drawText(renderer, "- 共享分潤：尾刀拿 0.75x 金幣、隊友拿 0.50x 金幣（不搶錢！）", p2Box.x + 24, 460, Constants::COLOR_ELECTRIC, 1, false);
+    drawText(renderer, std::string("- 當前關卡難度：") + (hardMode ? "困難(紅圈開)" : "普通(無紅圈)"),
+             p2Box.x + 24, 488, hardMode ? Constants::COLOR_DANGER : Constants::COLOR_ACID, 1, false);
+
+    SDL_Rect netBar{48, 546, 1184, 64};
+    drawPanel(renderer, netBar, netConnected ? Constants::COLOR_ACID : Constants::COLOR_ELECTRIC, false, 225);
+    if (isHostTab) {
+        drawText(renderer, netStatus, Constants::SCREEN_WIDTH / 2, 566,
+                 netConnected ? Constants::COLOR_ACID : Constants::COLOR_ELECTRIC, 2, true);
+    } else {
+        SDL_Rect ipBox{66, 558, 334, 40};
+        drawPanel(renderer, ipBox, Constants::COLOR_REACTOR, true, 240);
+        drawText(renderer, "房主 IP：" + netIpInput + "_", ipBox.x + 12, ipBox.y + 10, Constants::COLOR_WHITE, 1, false);
+
+        SDL_Rect connBtn{412, 558, 150, 40};
+        drawButton(renderer, connBtn, "連線加入", Constants::COLOR_ACID, pointInRect(mousePos, connBtn), 1);
+
+        if (!discoveredRooms.empty()) {
+            for (size_t i = 0; i < discoveredRooms.size() && i < 2; ++i) {
+                SDL_Rect roomBtn{580 + static_cast<int>(i) * 320, 558, 304, 40};
+                std::string tag = discoveredRooms[i].isCoopRoom ? "[合作]" : "[對決]";
+                std::string rLbl = tag + " " + discoveredRooms[i].ip + " [點擊加入]";
+                drawButton(renderer, roomBtn, rLbl, Constants::COLOR_ELECTRIC, pointInRect(mousePos, roomBtn), 1);
+            }
+        } else {
+            drawText(renderer, netStatus, 586, 568, netConnected ? Constants::COLOR_ACID : Constants::COLOR_TEXT_DIM, 1, false);
+        }
+    }
+
+    SDL_Rect startBtn{Constants::SCREEN_WIDTH / 2 - 220, 628, 440, 56};
+    std::string startLbl = isHostTab
+        ? (netConnected ? "隊友已就緒！開始雙人闖關 [SPACE]" : "等待 P2 隊友連線加入中...")
+        : (netConnected ? "已連上房主！等待房主按開始..." : "請點選區網房間或輸入 IP 連線");
+    SDL_Color startCol = netConnected ? Constants::COLOR_ACID : Constants::COLOR_TEXT_DIM;
+    drawButton(renderer, startBtn, startLbl, startCol, pointInRect(mousePos, startBtn), 2);
+    drawText(renderer, "[ESC] 返回主選單  ｜  [T] 切換建房/加入", 48, 646, Constants::COLOR_TEXT_DIM, 1, false);
 }
 
 int UIManager::hitTestDuelModeTab(Vec2 mousePos) const {

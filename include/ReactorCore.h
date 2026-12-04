@@ -1,6 +1,7 @@
 #pragma once
 
 #include "GameObject.h"
+#include <algorithm>
 
 class ReactorCore : public GameObject {
 public:
@@ -13,6 +14,7 @@ public:
     void heal(float amount);
     void activateShield(float duration);
     void setMaxHp(float newMaxHp);
+    void setHp(float newHp) { hp = std::clamp(newHp, 0.0f, maxHp); }
     void increaseMaxHp(float delta);
     void reset();
 

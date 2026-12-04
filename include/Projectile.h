@@ -19,11 +19,14 @@ public:
     ElementType getElement() const { return element; }
     float getDamage() const { return damage; }
     bool isEnemyProjectile() const { return enemyOwned; }
+    int getOwnerIndex() const { return ownerIndex; }
+    void setOwnerIndex(int idx) { ownerIndex = idx; }
 
 private:
     ElementType element;
     float damage;
     float lifetime;
     bool enemyOwned = false;
+    int ownerIndex = 0;
     std::deque<Vec2> trail;
 };

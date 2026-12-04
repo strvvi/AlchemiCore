@@ -146,6 +146,7 @@ struct NetDuelSnapshot {
 struct DiscoveredRoom {
     std::string ip;
     CharacterId hostChar = CharacterId::CHIIKAWA;
+    uint8_t isCoopRoom = 0; // 0 = Duel, 1 = Co-op Story
     float lastSeenAge = 0.0f;
 };
 
@@ -153,7 +154,79 @@ struct NetLobbyState {
     CharacterId hostChar = CharacterId::CHIIKAWA;
     CharacterId clientChar = CharacterId::USAGI;
     bool matchStarted = false;
+    bool isCoopRoom = false;
+    bool hardMode = false;
     uint32_t matchSeq = 0;
+};
+
+struct NetCoopEnemySnap {
+    uint8_t kind = 0; // 0=Fast, 1=Tank, 2=Split, 3=Spitter, 4=Shield, 5=Healer, 6=Dasher, 7=Ward, 8=VoidRift, 9=Boss
+    uint8_t attachedElement = 0;
+    uint8_t wardElement = 0;
+    uint8_t flags = 0; // bit0:shieldActive/enraged, bit1:hitFlash, bit2:emerging/windup, bit3:enrageShield
+    float x = 0.0f;
+    float y = 0.0f;
+    float radius = 14.0f;
+    float hp = 1.0f;
+    float maxHp = 1.0f;
+};
+
+struct NetCoopHazardSnap {
+    float x = 0.0f;
+    float y = 0.0f;
+    float radius = 62.0f;
+    float progress = 0.5f; // 0..1
+};
+
+struct NetCoopPowerUpSnap {
+    uint8_t type = 0; // 0=HEAL, 1=SHIELD
+    float x = 0.0f;
+    float y = 0.0f;
+};
+
+struct NetCoopSnapshot {
+    uint32_t tick = 0;
+    uint8_t chapter = 1;
+    uint8_t wave = 1;
+    uint8_t phase = 0; // 0=COMBAT, 1=WAVE_REST, 2=CHAPTER_CLEAR, 3=VICTORY, 4=GAME_OVER
+    uint8_t hardMode = 0;
+    uint8_t bossesSpawned = 0;
+    uint8_t bossesTarget = 2;
+    uint8_t cutInActive = 0;
+    uint8_t cutInCharId = 0;
+    float cutInTimer = 0.0f;
+    float waveTimer = 25.0f;
+    uint8_t spawningDone = 0;
+    int32_t score = 0;
+    int16_t combo = 0;
+    int16_t maxCombo = 0;
+    int32_t totalReactions = 0;
+    float reactorHp = 100.0f;
+    float reactorMaxHp = 100.0f;
+    uint8_t reactorShielded = 0;
+    uint16_t sfxMask = 0;
+
+    NetFighterSnap p1;
+    NetFighterSnap p2;
+    uint8_t p1Beingrescued = 0;
+    uint8_t p2Beingrescued = 0;
+
+    static constexpr int MAX_ENEMIES = 44;
+    static constexpr int MAX_PROJS = 64;
+    static constexpr int MAX_HAZARDS = 8;
+    static constexpr int MAX_POWERUPS = 6;
+    static constexpr int MAX_EFFECTS = 10;
+
+    uint8_t enemyCount = 0;
+    uint8_t projCount = 0;
+    uint8_t hazardCount = 0;
+    uint8_t powerUpCount = 0;
+    uint8_t effectCount = 0;
+    NetCoopEnemySnap enemies[MAX_ENEMIES];
+    NetProjSnap projs[MAX_PROJS];
+    NetCoopHazardSnap hazards[MAX_HAZARDS];
+    NetCoopPowerUpSnap powerUps[MAX_POWERUPS];
+    NetEffectSnap effects[MAX_EFFECTS];
 };
 
 class NetworkManager {
@@ -173,17 +246,21 @@ public:
     void disconnect();
 
     // Called every frame in lobby or match
-    void poll(float dt, CharacterId localHostChar, bool matchStarted, uint32_t matchSeq);
+    void poll(float dt, CharacterId localHostChar, bool matchStarted, uint32_t matchSeq,
+              bool isCoopRoom = false, bool hardMode = false);
 
     // Host <-> Client sends
-    void sendLobbyState(CharacterId hostChar, CharacterId clientChar, bool matchStarted, uint32_t matchSeq);
+    void sendLobbyState(CharacterId hostChar, CharacterId clientChar, bool matchStarted, uint32_t matchSeq,
+                        bool isCoopRoom = false, bool hardMode = false);
     void sendClientLobbyHello(CharacterId clientChar);
     void sendClientInput(const NetInputPacket& input);
     void sendSnapshot(const NetDuelSnapshot& snap);
+    void sendCoopSnapshot(const NetCoopSnapshot& snap);
 
     // Consumers
     bool consumeLatestInput(NetInputPacket& outInput);
     bool consumeLatestSnapshot(NetDuelSnapshot& outSnap);
+    bool consumeLatestCoopSnapshot(NetCoopSnapshot& outSnap);
 
     NetRole getRole() const { return role; }
     bool isConnected() const { return connected; }
@@ -199,7 +276,7 @@ public:
 
 private:
     void closeSockets();
-    void broadcastDiscoveryBeacon(CharacterId hostChar);
+    void broadcastDiscoveryBeacon(CharacterId hostChar, bool isCoopRoom = false);
 
 #ifdef _WIN32
     using SocketHandle = uintptr_t;
@@ -239,4 +316,8 @@ private:
     bool hasPendingSnap = false;
     NetDuelSnapshot latestSnap;
     uint32_t lastSnapTick = 0;
+
+    bool hasPendingCoopSnap = false;
+    NetCoopSnapshot latestCoopSnap;
+    uint32_t lastCoopSnapTick = 0;
 };

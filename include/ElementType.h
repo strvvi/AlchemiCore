@@ -23,7 +23,10 @@ enum class GameState {
     VICTORY,
     DUEL_SELECT,
     DUEL_PLAYING,
-    DUEL_OVER
+    DUEL_OVER,
+    COOP_SELECT,
+    COOP_PLAYING,
+    COOP_OVER
 };
 
 enum class CharacterId {

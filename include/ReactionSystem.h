@@ -60,6 +60,8 @@ public:
 
     int getCombo() const { return reactionCombo; }
     int getMaxCombo() const { return maxCombo; }
+    int getCurrentHitOwner() const { return currentHitOwner; }
+    void setCurrentHitOwner(int idx) { currentHitOwner = idx; }
     const ReactionStats& getStats() const { return stats; }
 
 private:
@@ -89,6 +91,7 @@ private:
     std::map<std::pair<ElementType, ElementType>, ReactionType> reactionTable;
     int reactionCombo = 0;
     int maxCombo = 0;
+    int currentHitOwner = 0;
     float comboDecayTimer = 0.0f;
     ReactionStats stats;
 };

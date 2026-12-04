@@ -316,13 +316,48 @@ void GameEngine::advanceToNextChapter() {
 void GameEngine::syncBgm() {
     if (state == GameState::PLAYING || state == GameState::SHOP) {
         audioManager.playBgm(waveManager.isBossWave() ? "boss" : "battle");
+    } else if (state == GameState::COOP_PLAYING) {
+        if (coopManager.isRunEnded()) audioManager.stopBgm();
+        else audioManager.playBgm(coopManager.isBossWaveActive() ? "boss" : "battle");
     } else if (state == GameState::DUEL_PLAYING) {
         bool criticalTower = (duelManager.getBlueTower().hp < 260.0f) || (duelManager.getRedTower().hp < 260.0f);
         audioManager.playBgm(criticalTower ? "boss" : "battle");
     } else if (state == GameState::GAME_OVER || state == GameState::VICTORY ||
-               state == GameState::DUEL_OVER || state == GameState::MENU) {
+               state == GameState::DUEL_OVER || state == GameState::COOP_OVER || state == GameState::MENU) {
         audioManager.stopBgm();
     }
+}
+
+void GameEngine::enterCoopSelect(bool hostTab) {
+    coopIsHost = hostTab;
+    state = GameState::COOP_SELECT;
+    if (hostTab) {
+        SDL_StopTextInput();
+        networkManager.startHost();
+    } else {
+        networkManager.startClientDiscovery();
+        SDL_StartTextInput();
+    }
+}
+
+void GameEngine::startCoopMatch() {
+    if (coopIsHost && !config.smokeTest) {
+        if (!networkManager.isConnected()) {
+            audioManager.playSfx("hit");
+            return;
+        }
+        ++netMatchSeq;
+        coopP2Char = networkManager.getLobbyState().clientChar;
+        networkManager.sendLobbyState(coopP1Char, coopP2Char, true, netMatchSeq, true, hardMode);
+    }
+    pausedFromCoop = false;
+    pausedFromDuel = false;
+    mouseLeftDown = false;
+    clientQueuedInput = NetInputPacket{};
+    SDL_StopTextInput();
+    coopManager.startCoopRun(coopP1Char, coopP2Char, coopIsHost, hardMode);
+    state = GameState::COOP_PLAYING;
+    syncBgm();
 }
 
 void GameEngine::setDuelMode(DuelMode mode) {
@@ -535,6 +570,17 @@ bool GameEngine::runStateTransitionSelfTest() {
     state = GameState::DUEL_SELECT; render(); saveScreenshotIfRequested("ui_duel_select.png");
     duelMode = DuelMode::NET_CLIENT;
     render(); saveScreenshotIfRequested("ui_duel_lan.png");
+
+    // Capture 2-Player LAN Co-op Lobby & Gameplay screenshots
+    coopIsHost = true;
+    state = GameState::COOP_SELECT;
+    render(); saveScreenshotIfRequested("ui_coop_select.png");
+    startCoopMatch();
+    for (int i = 0; i < 60; ++i) {
+        coopManager.updateHost(Constants::FIXED_DT, nullptr, {640.0f, 220.0f}, false, audioManager);
+    }
+    coopManager.handleHostKeyDown(SDLK_b, audioManager);
+    render(); saveScreenshotIfRequested("ui_coop_gameplay.png");
 
     // Render Duel Mode live gameplay + open P1 shop & Duel End screen
     duelMode = DuelMode::VS_AI;
@@ -788,6 +834,7 @@ int GameEngine::run() {
         bool v2Ok = runV2FeaturesSelfTest();
         bool reactionsOk = runReactionSelfTest();
         bool duelOk = duelManager.runSelfTest(audioManager);
+        bool coopOk = coopManager.runSelfTest(audioManager);
         bool netOk = NetworkManager::runLoopbackSelfTest();
 
         for (int i = 0; i < config.smokeTestFrames && running; ++i) {
@@ -824,8 +871,9 @@ int GameEngine::run() {
                   << " | PowerUpOk=" << (powerUpOk ? "true" : "false")
                   << " | V2Ok=" << (v2Ok ? "true" : "false")
                   << " | DuelOk=" << (duelOk ? "true" : "false")
+                  << " | CoopOk=" << (coopOk ? "true" : "false")
                   << " | NetOk=" << (netOk ? "true" : "false") << "\n";
-        return (statesOk && shopOk && powerUpOk && v2Ok && reactionsOk && duelOk && netOk &&
+        return (statesOk && shopOk && powerUpOk && v2Ok && reactionsOk && duelOk && coopOk && netOk &&
                 projectilesSpawned > 0 && enemiesSpawned > 0 && rs.totalReactions >= 6) ? 0 : 1;
     }
 
@@ -863,7 +911,9 @@ void GameEngine::handleEvents() {
         }
 
         if (event.type == SDL_TEXTINPUT) {
-            if (state == GameState::DUEL_SELECT && duelMode == DuelMode::NET_CLIENT) {
+            bool typingIp = (state == GameState::DUEL_SELECT && duelMode == DuelMode::NET_CLIENT) ||
+                            (state == GameState::COOP_SELECT && !coopIsHost);
+            if (typingIp) {
                 for (const char* p = event.text.text; *p != '\0'; ++p) {
                     if (((*p >= '0' && *p <= '9') || *p == '.') && netIpInput.size() < 15) {
                         netIpInput.push_back(*p);
@@ -881,6 +931,9 @@ void GameEngine::handleEvents() {
                 if (state == GameState::MENU) {
                     if (uiManager.hitTestStartButton(mouseLogicalPos)) {
                         state = GameState::CHAR_SELECT;
+                    } else if (uiManager.hitTestCoopModeButton(mouseLogicalPos)) {
+                        enterCoopSelect(true);
+                        audioManager.playSfx("buy");
                     } else if (uiManager.hitTestDuelModeButton(mouseLogicalPos)) {
                         state = GameState::DUEL_SELECT;
                         audioManager.playSfx("buy");
@@ -894,6 +947,54 @@ void GameEngine::handleEvents() {
                         audioManager.playSfx("buy");
                     } else if (uiManager.hitTestAudioButton(mouseLogicalPos)) {
                         audioManager.toggleMute();
+                    }
+                } else if (state == GameState::COOP_SELECT) {
+                    int cTab = uiManager.hitTestCoopNetTab(mouseLogicalPos);
+                    int p1Idx = uiManager.hitTestDuelP1CharAvatar(mouseLogicalPos);
+                    int p2Idx = uiManager.hitTestDuelP2CharAvatar(mouseLogicalPos);
+                    if (cTab == 0 || cTab == 1) {
+                        enterCoopSelect(cTab == 0);
+                        audioManager.playSfx("buy");
+                    } else if (!coopIsHost && uiManager.hitTestDuelConnectButton(mouseLogicalPos)) {
+                        networkManager.connectToHost(netIpInput);
+                        audioManager.playSfx("buy");
+                    } else if (!coopIsHost && uiManager.hitTestDuelRoomCard(mouseLogicalPos) >= 0) {
+                        int ri = uiManager.hitTestDuelRoomCard(mouseLogicalPos);
+                        const auto& rooms = networkManager.getDiscoveredRooms();
+                        if (ri < static_cast<int>(rooms.size())) {
+                            netIpInput = rooms[static_cast<size_t>(ri)].ip;
+                            networkManager.connectToHost(netIpInput);
+                            audioManager.playSfx("buy");
+                        }
+                    } else if (p1Idx >= 0 && p1Idx <= 3 && coopIsHost) {
+                        coopP1Char = static_cast<CharacterId>(p1Idx);
+                        audioManager.playSfx("buy");
+                    } else if (p2Idx >= 0 && p2Idx <= 3 && !coopIsHost) {
+                        coopP2Char = static_cast<CharacterId>(p2Idx);
+                        audioManager.playSfx("buy");
+                    } else if (uiManager.hitTestDuelStartButton(mouseLogicalPos)) {
+                        if (!coopIsHost) {
+                            if (!networkManager.isConnected()) networkManager.connectToHost(netIpInput);
+                        } else {
+                            startCoopMatch();
+                        }
+                    }
+                } else if (state == GameState::COOP_PLAYING) {
+                    if (coopIsHost) {
+                        mouseLeftDown = true;
+                        coopManager.handleHostMouseDown(SDL_BUTTON_LEFT, mouseLogicalPos, audioManager);
+                    } else {
+                        NetShopAction act = NetShopAction::NONE;
+                        uint8_t slot = 0;
+                        if (coopManager.handleClientShopClick(mouseLogicalPos, act, slot)) {
+                            if (act != NetShopAction::NONE) {
+                                clientQueuedInput.shopAction = static_cast<uint8_t>(act);
+                                clientQueuedInput.shopSlot = slot;
+                            }
+                        } else {
+                            mouseLeftDown = true;
+                            clientQueuedInput.actionMask |= NET_ACT_SHOOT;
+                        }
                     }
                 } else if (state == GameState::DUEL_SELECT) {
                     int tab = uiManager.hitTestDuelModeTab(mouseLogicalPos);
@@ -983,6 +1084,12 @@ void GameEngine::handleEvents() {
             } else if (event.button.button == SDL_BUTTON_RIGHT) {
                 if (state == GameState::PLAYING) {
                     triggerCharacterSkill();
+                } else if (state == GameState::COOP_PLAYING) {
+                    if (coopIsHost) {
+                        coopManager.handleHostMouseDown(SDL_BUTTON_RIGHT, mouseLogicalPos, audioManager);
+                    } else {
+                        clientQueuedInput.actionMask |= NET_ACT_ULT;
+                    }
                 } else if (state == GameState::DUEL_PLAYING) {
                     if (duelMode == DuelMode::NET_HOST) {
                         duelManager.handleHostMouseDown(SDL_BUTTON_RIGHT, mouseLogicalPos, audioManager);
@@ -997,6 +1104,13 @@ void GameEngine::handleEvents() {
             if (state == GameState::PLAYING) {
                 if (event.wheel.y > 0) player.cycleElement(1);
                 else if (event.wheel.y < 0) player.cycleElement(-1);
+            } else if (state == GameState::COOP_PLAYING) {
+                if (coopIsHost) {
+                    coopManager.handleHostMouseWheel(event.wheel.y);
+                } else {
+                    if (event.wheel.y > 0) clientQueuedInput.actionMask |= NET_ACT_CYCLE_NEXT;
+                    else if (event.wheel.y < 0) clientQueuedInput.actionMask |= NET_ACT_CYCLE_PREV;
+                }
             } else if (state == GameState::DUEL_PLAYING) {
                 if (duelMode == DuelMode::NET_HOST) {
                     duelManager.handleHostMouseWheel(event.wheel.y);
@@ -1014,12 +1128,87 @@ void GameEngine::handleEvents() {
             }
             if (state == GameState::MENU) {
                 if (key == SDLK_SPACE || key == SDLK_RETURN) state = GameState::CHAR_SELECT;
+                else if (key == SDLK_c) { enterCoopSelect(true); audioManager.playSfx("buy"); }
                 else if (key == SDLK_v) { state = GameState::DUEL_SELECT; audioManager.playSfx("buy"); }
                 else if (key == SDLK_h) state = GameState::HOW_TO_PLAY;
                 else if (key == SDLK_d) { hardMode = !hardMode; audioManager.playSfx("buy"); }
                 else if (key == SDLK_f) { autoFireMode = !autoFireMode; audioManager.playSfx("buy"); }
                 else if (key == SDLK_m) { audioManager.toggleMute(); }
                 else if (key == SDLK_ESCAPE) running = false;
+            } else if (state == GameState::COOP_SELECT) {
+                if (key == SDLK_BACKSPACE && !coopIsHost && !netIpInput.empty()) {
+                    netIpInput.pop_back();
+                } else if (key == SDLK_t) {
+                    enterCoopSelect(!coopIsHost);
+                    audioManager.playSfx("buy");
+                } else if (key == SDLK_a && coopIsHost) {
+                    coopP1Char = static_cast<CharacterId>((static_cast<int>(coopP1Char) + 3) % 4);
+                    audioManager.playSfx("buy");
+                } else if (key == SDLK_d && coopIsHost) {
+                    coopP1Char = static_cast<CharacterId>((static_cast<int>(coopP1Char) + 1) % 4);
+                    audioManager.playSfx("buy");
+                } else if (key == SDLK_LEFT && !coopIsHost) {
+                    coopP2Char = static_cast<CharacterId>((static_cast<int>(coopP2Char) + 3) % 4);
+                    audioManager.playSfx("buy");
+                } else if (key == SDLK_RIGHT && !coopIsHost) {
+                    coopP2Char = static_cast<CharacterId>((static_cast<int>(coopP2Char) + 1) % 4);
+                    audioManager.playSfx("buy");
+                } else if (key == SDLK_SPACE || key == SDLK_RETURN || key == SDLK_KP_ENTER) {
+                    if (!coopIsHost) {
+                        if (!networkManager.isConnected()) networkManager.connectToHost(netIpInput);
+                    } else {
+                        startCoopMatch();
+                    }
+                } else if (key == SDLK_ESCAPE) {
+                    SDL_StopTextInput();
+                    networkManager.disconnect();
+                    state = GameState::MENU;
+                }
+            } else if (state == GameState::COOP_PLAYING) {
+                if (coopManager.isRunEnded()) {
+                    if (key == SDLK_r && coopIsHost) {
+                        startCoopMatch();
+                    } else if (key == SDLK_m || key == SDLK_ESCAPE) {
+                        SDL_StopTextInput();
+                        networkManager.disconnect();
+                        resetGame();
+                        state = GameState::MENU;
+                        syncBgm();
+                    }
+                } else if (key == SDLK_ESCAPE) {
+                    pausedFromCoop = true;
+                    mouseLeftDown = false;
+                    state = GameState::PAUSED;
+                } else if (key == SDLK_m) {
+                    audioManager.toggleMute();
+                } else if (coopIsHost) {
+                    coopManager.handleHostKeyDown(key, audioManager);
+                } else {
+                    if (key == SDLK_b || key == SDLK_TAB) {
+                        coopManager.toggleClientShop();
+                    } else if (coopManager.isClientShopOpen()) {
+                        if (key >= SDLK_1 && key <= SDLK_6) {
+                            clientQueuedInput.shopAction = static_cast<uint8_t>(
+                                coopManager.isClientShopSellMode() ? NetShopAction::SELL_STD : NetShopAction::BUY_STD);
+                            clientQueuedInput.shopSlot = static_cast<uint8_t>(key - SDLK_1);
+                        } else if (key >= SDLK_7 && key <= SDLK_9) {
+                            clientQueuedInput.shopAction = static_cast<uint8_t>(NetShopAction::BUY_CLUTCH);
+                            clientQueuedInput.shopSlot = static_cast<uint8_t>(key - SDLK_7);
+                        } else if (key == SDLK_x) {
+                            clientQueuedInput.shopAction = static_cast<uint8_t>(NetShopAction::SELL_CLUTCH);
+                        } else if (key == SDLK_c || key == SDLK_s) {
+                            coopManager.toggleClientShopSellMode();
+                        }
+                    } else {
+                        if (key == SDLK_1) clientQueuedInput.setElement = static_cast<uint8_t>(ElementType::FIRE);
+                        else if (key == SDLK_2) clientQueuedInput.setElement = static_cast<uint8_t>(ElementType::WATER);
+                        else if (key == SDLK_3) clientQueuedInput.setElement = static_cast<uint8_t>(ElementType::ELECTRIC);
+                        else if (key == SDLK_4) clientQueuedInput.setElement = static_cast<uint8_t>(ElementType::ACID);
+                        else if (key == SDLK_SPACE || key == SDLK_LSHIFT) clientQueuedInput.actionMask |= NET_ACT_DASH;
+                        else if (key == SDLK_e) clientQueuedInput.actionMask |= NET_ACT_ULT;
+                        else if (key == SDLK_q) clientQueuedInput.actionMask |= NET_ACT_STASIS;
+                    }
+                }
             } else if (state == GameState::DUEL_SELECT) {
                 if (key == SDLK_BACKSPACE && duelMode == DuelMode::NET_CLIENT && !netIpInput.empty()) {
                     netIpInput.pop_back();
@@ -1140,7 +1329,11 @@ void GameEngine::handleEvents() {
                     advanceToNextChapter();
                 }
             } else if (state == GameState::PAUSED) {
-                if (pausedFromDuel) {
+                if (pausedFromCoop) {
+                    if (key == SDLK_ESCAPE) { pausedFromCoop = false; state = GameState::COOP_PLAYING; }
+                    else if (key == SDLK_r && coopIsHost) startCoopMatch();
+                    else if (key == SDLK_m) { pausedFromCoop = false; networkManager.disconnect(); resetGame(); state = GameState::MENU; syncBgm(); }
+                } else if (pausedFromDuel) {
                     if (key == SDLK_ESCAPE) { pausedFromDuel = false; state = GameState::DUEL_PLAYING; }
                     else if (key == SDLK_r) startDuelMatch();
                     else if (key == SDLK_c) { pausedFromDuel = false; state = GameState::DUEL_SELECT; audioManager.stopBgm(); }
@@ -1197,6 +1390,77 @@ void GameEngine::update(float dt) {
     if (state == GameState::MENU || state == GameState::HOW_TO_PLAY || state == GameState::CHAR_SELECT) {
         reactor.update(dt);
         particles.update(dt);
+        return;
+    }
+
+    if (state == GameState::COOP_SELECT) {
+        reactor.update(dt);
+        particles.update(dt);
+        CharacterId myChar = coopIsHost ? coopP1Char : coopP2Char;
+        networkManager.poll(dt, myChar, false, netMatchSeq, true, hardMode);
+        if (coopIsHost && networkManager.isConnected()) {
+            coopP2Char = networkManager.getLobbyState().clientChar;
+        } else if (!coopIsHost && networkManager.isConnected()) {
+            coopP1Char = networkManager.getLobbyState().hostChar;
+            hardMode = networkManager.getLobbyState().hardMode;
+            if (networkManager.getLobbyState().matchStarted &&
+                networkManager.getLobbyState().matchSeq != netMatchSeq) {
+                netMatchSeq = networkManager.getLobbyState().matchSeq;
+                startCoopMatch();
+            }
+        }
+        return;
+    }
+
+    if (state == GameState::COOP_PLAYING) {
+        const Uint8* keys = config.smokeTest ? nullptr : SDL_GetKeyboardState(nullptr);
+        if (coopIsHost) {
+            networkManager.poll(dt, coopP1Char, true, netMatchSeq, true, hardMode);
+            NetInputPacket inPkt{};
+            if (networkManager.consumeLatestInput(inPkt)) {
+                coopManager.applyRemoteP2Input(inPkt, audioManager);
+            }
+            coopManager.updateHost(dt, keys, mouseLogicalPos, autoFireMode && mouseLeftDown, audioManager);
+            NetCoopSnapshot snap{};
+            coopManager.buildSnapshot(snap);
+            networkManager.sendCoopSnapshot(snap);
+            if (networkManager.hasTimedOut()) {
+                state = GameState::COOP_SELECT;
+                syncBgm();
+                return;
+            }
+        } else {
+            NetInputPacket pkt = clientQueuedInput;
+            pkt.seq = ++clientInputSeq;
+            pkt.moveX = 0.0f;
+            pkt.moveY = 0.0f;
+            if (keys) {
+                if (keys[SDL_SCANCODE_W] || keys[SDL_SCANCODE_UP])    pkt.moveY -= 1.0f;
+                if (keys[SDL_SCANCODE_S] || keys[SDL_SCANCODE_DOWN])  pkt.moveY += 1.0f;
+                if (keys[SDL_SCANCODE_A] || keys[SDL_SCANCODE_LEFT])  pkt.moveX -= 1.0f;
+                if (keys[SDL_SCANCODE_D] || keys[SDL_SCANCODE_RIGHT]) pkt.moveX += 1.0f;
+            }
+            pkt.aimX = mouseLogicalPos.x;
+            pkt.aimY = mouseLogicalPos.y;
+            if (autoFireMode && mouseLeftDown) pkt.actionMask |= NET_ACT_SHOOT;
+            pkt.selectedChar = static_cast<uint8_t>(coopP2Char);
+            networkManager.sendClientInput(pkt);
+            clientQueuedInput = NetInputPacket{};
+
+            networkManager.poll(dt, coopP2Char, true, netMatchSeq, true, hardMode);
+            NetCoopSnapshot snap{};
+            if (networkManager.consumeLatestCoopSnapshot(snap)) {
+                coopManager.applySnapshot(snap, audioManager);
+            }
+            coopManager.updateClientVisuals(dt, mouseLogicalPos);
+            if (networkManager.hasTimedOut()) {
+                state = GameState::COOP_SELECT;
+                SDL_StartTextInput();
+                syncBgm();
+                return;
+            }
+        }
+        syncBgm();
         return;
     }
 
@@ -1598,6 +1862,24 @@ void GameEngine::render() {
         Constants::COLOR_BG.b,
         Constants::COLOR_BG.a);
     SDL_RenderClear(renderer);
+
+    if (state == GameState::COOP_SELECT) {
+        uiManager.renderCoopSelectScreen(
+            renderer, textureManager, coopP1Char, coopP2Char, coopIsHost, hardMode,
+            netIpInput, networkManager.isConnected(), networkManager.getStatusText(),
+            networkManager.getDiscoveredRooms(), mouseLogicalPos, elapsedTime);
+        SDL_RenderPresent(renderer);
+        return;
+    }
+
+    if (state == GameState::COOP_PLAYING || (state == GameState::PAUSED && pausedFromCoop)) {
+        coopManager.render(renderer, textureManager, uiManager, mouseLogicalPos, audioManager.isMuted());
+        if (state == GameState::PAUSED) {
+            uiManager.renderPauseOverlay(renderer);
+        }
+        SDL_RenderPresent(renderer);
+        return;
+    }
 
     if (state == GameState::DUEL_SELECT) {
         uiManager.renderDuelSelectScreen(

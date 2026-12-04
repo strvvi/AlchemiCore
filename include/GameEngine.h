@@ -2,6 +2,7 @@
 
 #include "AudioManager.h"
 #include "CharacterProfile.h"
+#include "CoopManager.h"
 #include "DuelManager.h"
 #include "ElementType.h"
 #include "Enemy.h"
@@ -52,6 +53,8 @@ private:
     void startNewRun(CharacterId charId);
     void setDuelMode(DuelMode mode);
     void startDuelMatch();
+    void enterCoopSelect(bool hostTab);
+    void startCoopMatch();
     void resetGame();
     void openShop(bool isBetweenWaves);
     void closeShop();
@@ -91,6 +94,12 @@ private:
     CharacterId duelP2Char = CharacterId::USAGI;
     DuelMode duelMode = DuelMode::LOCAL_2P;
     bool pausedFromDuel = false;
+
+    CharacterId coopP1Char = CharacterId::CHIIKAWA;
+    CharacterId coopP2Char = CharacterId::HACHIWARE;
+    bool coopIsHost = true;
+    bool pausedFromCoop = false;
+
     std::string netIpInput = "127.0.0.1";
     uint32_t netMatchSeq = 0;
     uint32_t clientInputSeq = 0;
@@ -129,6 +138,7 @@ private:
     UIManager uiManager;
     AudioManager audioManager;
     DuelManager duelManager;
+    CoopManager coopManager;
     NetworkManager networkManager;
 
     std::vector<std::unique_ptr<Projectile>> projectiles;

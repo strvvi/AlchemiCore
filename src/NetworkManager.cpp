@@ -93,7 +93,8 @@ enum PacketType : uint8_t {
     PKT_HELLO = 2,
     PKT_LOBBY_STATE = 3,
     PKT_CLIENT_INPUT = 4,
-    PKT_GAME_SNAPSHOT = 5
+    PKT_GAME_SNAPSHOT = 5,
+    PKT_COOP_SNAPSHOT = 6
 };
 
 #pragma pack(push, 1)
@@ -105,6 +106,7 @@ struct PacketHeader {
 struct BeaconWire {
     PacketHeader hdr;
     uint8_t hostChar;
+    uint8_t isCoopRoom;
     uint16_t gamePort;
 };
 
@@ -118,6 +120,8 @@ struct LobbyStateWire {
     uint8_t hostChar;
     uint8_t clientChar;
     uint8_t matchStarted;
+    uint8_t isCoopRoom;
+    uint8_t hardMode;
     uint32_t matchSeq;
 };
 
@@ -129,6 +133,11 @@ struct InputWire {
 struct SnapshotWire {
     PacketHeader hdr;
     NetDuelSnapshot payload;
+};
+
+struct CoopSnapshotWire {
+    PacketHeader hdr;
+    NetCoopSnapshot payload;
 };
 #pragma pack(pop)
 } // namespace
@@ -211,8 +220,10 @@ void NetworkManager::disconnect() {
     discoveredRooms.clear();
     hasPendingInput = false;
     hasPendingSnap = false;
+    hasPendingCoopSnap = false;
     lastAppliedInputSeq = 0;
     lastSnapTick = 0;
+    lastCoopSnapTick = 0;
     timeSinceLastPeerPkt = 0.0f;
     lobbyState = NetLobbyState{};
 }
@@ -323,17 +334,19 @@ bool NetworkManager::connectToHost(const std::string& hostIp, uint16_t gamePort)
     timeSinceLastPeerPkt = 0.0f;
     helloTimer = 0.0f;
     lastSnapTick = 0;
+    lastCoopSnapTick = 0;
     statusText = "正在連線至 " + hostIp + "...";
     return true;
 }
 
-void NetworkManager::broadcastDiscoveryBeacon(CharacterId hostChar) {
+void NetworkManager::broadcastDiscoveryBeacon(CharacterId hostChar, bool isCoopRoom) {
     if (discSock == INVALID_SOCK) return;
 
     BeaconWire pkt{};
     pkt.hdr.magic = PKT_MAGIC;
     pkt.hdr.type = PKT_BEACON;
     pkt.hostChar = static_cast<uint8_t>(hostChar);
+    pkt.isCoopRoom = isCoopRoom ? 1 : 0;
     pkt.gamePort = activeGamePort;
 
     sockaddr_in bcastAddr{};
@@ -352,7 +365,8 @@ void NetworkManager::broadcastDiscoveryBeacon(CharacterId hostChar) {
            reinterpret_cast<sockaddr*>(&loAddr), sizeof(loAddr));
 }
 
-void NetworkManager::sendLobbyState(CharacterId hostChar, CharacterId clientChar, bool matchStarted, uint32_t matchSeq) {
+void NetworkManager::sendLobbyState(CharacterId hostChar, CharacterId clientChar, bool matchStarted, uint32_t matchSeq,
+                                    bool isCoopRoom, bool hardMode) {
     if (role != NetRole::HOST || gameSock == INVALID_SOCK || !peerAddrValid) return;
 
     LobbyStateWire pkt{};
@@ -361,6 +375,8 @@ void NetworkManager::sendLobbyState(CharacterId hostChar, CharacterId clientChar
     pkt.hostChar = static_cast<uint8_t>(hostChar);
     pkt.clientChar = static_cast<uint8_t>(clientChar);
     pkt.matchStarted = matchStarted ? 1 : 0;
+    pkt.isCoopRoom = isCoopRoom ? 1 : 0;
+    pkt.hardMode = hardMode ? 1 : 0;
     pkt.matchSeq = matchSeq;
 
     sockaddr_in dest{};
@@ -419,7 +435,24 @@ void NetworkManager::sendSnapshot(const NetDuelSnapshot& snap) {
            reinterpret_cast<sockaddr*>(&dest), sizeof(dest));
 }
 
-void NetworkManager::poll(float dt, CharacterId localChar, bool matchStarted, uint32_t matchSeq) {
+void NetworkManager::sendCoopSnapshot(const NetCoopSnapshot& snap) {
+    if (role != NetRole::HOST || gameSock == INVALID_SOCK || !peerAddrValid) return;
+
+    CoopSnapshotWire pkt{};
+    pkt.hdr.magic = PKT_MAGIC;
+    pkt.hdr.type = PKT_COOP_SNAPSHOT;
+    pkt.payload = snap;
+
+    sockaddr_in dest{};
+    dest.sin_family = AF_INET;
+    dest.sin_addr.s_addr = peerIpBe;
+    dest.sin_port = peerPortBe;
+    sendto(gameSock, reinterpret_cast<const char*>(&pkt), static_cast<int>(sizeof(pkt)), 0,
+           reinterpret_cast<sockaddr*>(&dest), sizeof(dest));
+}
+
+void NetworkManager::poll(float dt, CharacterId localChar, bool matchStarted, uint32_t matchSeq,
+                          bool isCoopRoom, bool hardMode) {
     if (role == NetRole::NONE) return;
 
     // 1) Discovery beacons (Host broadcasts; Client listens)
@@ -427,7 +460,7 @@ void NetworkManager::poll(float dt, CharacterId localChar, bool matchStarted, ui
         beaconTimer -= dt;
         if (beaconTimer <= 0.0f) {
             beaconTimer = 0.6f;
-            broadcastDiscoveryBeacon(localChar);
+            broadcastDiscoveryBeacon(localChar, isCoopRoom);
         }
     } else if (role == NetRole::CLIENT && discSock != INVALID_SOCK) {
         for (auto& room : discoveredRooms) room.lastSeenAge += dt;
@@ -453,13 +486,14 @@ void NetworkManager::poll(float dt, CharacterId localChar, bool matchStarted, ui
             for (auto& room : discoveredRooms) {
                 if (room.ip == sip) {
                     room.hostChar = hChar;
+                    room.isCoopRoom = bw->isCoopRoom;
                     room.lastSeenAge = 0.0f;
                     found = true;
                     break;
                 }
             }
             if (!found && discoveredRooms.size() < 4) {
-                discoveredRooms.push_back({sip, hChar, 0.0f});
+                discoveredRooms.push_back({sip, hChar, bw->isCoopRoom, 0.0f});
             }
         }
     }
@@ -475,13 +509,13 @@ void NetworkManager::poll(float dt, CharacterId localChar, bool matchStarted, ui
         helloTimer -= dt;
         if (helloTimer <= 0.0f) {
             helloTimer = 0.20f;
-            sendLobbyState(localChar, lobbyState.clientChar, false, matchSeq);
+            sendLobbyState(localChar, lobbyState.clientChar, false, matchSeq, isCoopRoom, hardMode);
         }
     }
 
     // 3) Drain incoming game packets
     if (gameSock != INVALID_SOCK) {
-        uint8_t buf[4096];
+        uint8_t buf[8192];
         sockaddr_in from{};
         SockLenType fromLen = sizeof(from);
         while (true) {
@@ -504,8 +538,8 @@ void NetworkManager::poll(float dt, CharacterId localChar, bool matchStarted, ui
                     peerIp = formatIpv4(from.sin_addr);
                     lobbyState.hostChar = localChar;
                     lobbyState.clientChar = static_cast<CharacterId>(std::min<uint8_t>(hw->clientChar, 3));
-                    statusText = "紅方已連線 (" + peerIp + ")！按 [SPACE] 開始對決";
-                    sendLobbyState(localChar, lobbyState.clientChar, matchStarted, matchSeq);
+                    statusText = "隊友已連線 (" + peerIp + ")！按 [SPACE] 開始！";
+                    sendLobbyState(localChar, lobbyState.clientChar, matchStarted, matchSeq, isCoopRoom, hardMode);
                 } else if (hdr->type == PKT_CLIENT_INPUT && n >= static_cast<RecvResult>(sizeof(InputWire))) {
                     const auto* iw = reinterpret_cast<const InputWire*>(buf);
                     if (peerAddrValid && from.sin_addr.s_addr == peerIpBe) {
@@ -539,8 +573,10 @@ void NetworkManager::poll(float dt, CharacterId localChar, bool matchStarted, ui
                     lobbyState.hostChar = static_cast<CharacterId>(std::min<uint8_t>(lw->hostChar, 3));
                     lobbyState.clientChar = static_cast<CharacterId>(std::min<uint8_t>(lw->clientChar, 3));
                     lobbyState.matchStarted = (lw->matchStarted != 0);
+                    lobbyState.isCoopRoom = (lw->isCoopRoom != 0);
+                    lobbyState.hardMode = (lw->hardMode != 0);
                     lobbyState.matchSeq = lw->matchSeq;
-                    statusText = "已連上房主 (" + peerIp + ")！等待房主開始對決";
+                    statusText = "已連上房主 (" + peerIp + ")！等待房主開始";
                 } else if (hdr->type == PKT_GAME_SNAPSHOT && n >= static_cast<RecvResult>(sizeof(SnapshotWire))) {
                     const auto* sw = reinterpret_cast<const SnapshotWire*>(buf);
                     connected = true;
@@ -552,6 +588,18 @@ void NetworkManager::poll(float dt, CharacterId localChar, bool matchStarted, ui
                         latestSnap.sfxMask = mergedSfx;
                         lastSnapTick = sw->payload.tick;
                         hasPendingSnap = true;
+                    }
+                } else if (hdr->type == PKT_COOP_SNAPSHOT && n >= static_cast<RecvResult>(sizeof(CoopSnapshotWire))) {
+                    const auto* cw = reinterpret_cast<const CoopSnapshotWire*>(buf);
+                    connected = true;
+                    timedOut = false;
+                    timeSinceLastPeerPkt = 0.0f;
+                    if (cw->payload.tick >= lastCoopSnapTick) {
+                        uint16_t mergedSfx = hasPendingCoopSnap ? (latestCoopSnap.sfxMask | cw->payload.sfxMask) : cw->payload.sfxMask;
+                        latestCoopSnap = cw->payload;
+                        latestCoopSnap.sfxMask = mergedSfx;
+                        lastCoopSnapTick = cw->payload.tick;
+                        hasPendingCoopSnap = true;
                     }
                 }
             }
@@ -583,6 +631,13 @@ bool NetworkManager::consumeLatestSnapshot(NetDuelSnapshot& outSnap) {
     if (!hasPendingSnap) return false;
     outSnap = latestSnap;
     hasPendingSnap = false;
+    return true;
+}
+
+bool NetworkManager::consumeLatestCoopSnapshot(NetCoopSnapshot& outSnap) {
+    if (!hasPendingCoopSnap) return false;
+    outSnap = latestCoopSnap;
+    hasPendingCoopSnap = false;
     return true;
 }
 
@@ -642,7 +697,24 @@ bool NetworkManager::runLoopbackSelfTest() {
                   (recSnap.p2.gold == 96) &&
                   ((recSnap.sfxMask & NET_SFX_ELECTRO) != 0);
 
+    // 4) Co-op Snapshot packet Host -> Client
+    NetCoopSnapshot coopSnap{};
+    coopSnap.tick = 77;
+    coopSnap.chapter = 3;
+    coopSnap.wave = 5;
+    coopSnap.score = 12340;
+    coopSnap.p1.gold = 65;
+    coopSnap.p2.gold = 50;
+    host.sendCoopSnapshot(coopSnap);
+    sleepMs(5);
+    client.poll(0.016f, CharacterId::MOMONGA, true, 1, true, false);
+    NetCoopSnapshot recCoop{};
+    bool coopSnapOk = client.consumeLatestCoopSnapshot(recCoop) &&
+                      (recCoop.tick == 77) &&
+                      (recCoop.chapter == 3) &&
+                      (recCoop.score == 12340);
+
     host.disconnect();
     client.disconnect();
-    return handshakeOk && inputOk && snapOk;
+    return handshakeOk && inputOk && snapOk && coopSnapOk;
 }

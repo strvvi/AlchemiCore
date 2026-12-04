@@ -103,6 +103,7 @@ void ReactionSystem::processCollisions(std::vector<std::unique_ptr<Projectile>>&
 
             float hitDist = proj->getRadius() + enemy->getRadius();
             if (Vec2::distSq(proj->getPos(), enemy->getPos()) <= hitDist * hitDist) {
+                currentHitOwner = proj->getOwnerIndex();
                 proj->kill();
                 Vec2 hitDir = proj->getVel().normalized();
                 resolveHit(*enemy, proj->getElement(), proj->getDamage(), hitDir,

@@ -110,6 +110,20 @@ public:
                          int maxCombo,
                          const ReactionStats& stats) const;
 
+    // 2-Player LAN Co-op Story Mode Lobby Screen
+    void renderCoopSelectScreen(SDL_Renderer* renderer,
+                                const TextureManager& textures,
+                                CharacterId p1Char,
+                                CharacterId p2Char,
+                                bool isHostTab,
+                                bool hardMode,
+                                const std::string& netIpInput,
+                                bool netConnected,
+                                const std::string& netStatus,
+                                const std::vector<DiscoveredRoom>& discoveredRooms,
+                                Vec2 mousePos,
+                                float menuTime) const;
+
     // 1v1 Duel Mode Select & End Screens (supports AI, Local 2P, LAN Host, LAN Client)
     void renderDuelSelectScreen(SDL_Renderer* renderer,
                                 const TextureManager& textures,
@@ -150,11 +164,13 @@ public:
     }
 
     bool hitTestStartButton(Vec2 mousePos) const;
+    bool hitTestCoopModeButton(Vec2 mousePos) const;
     bool hitTestDuelModeButton(Vec2 mousePos) const;
     bool hitTestHelpButton(Vec2 mousePos) const;
     bool hitTestDifficultyButton(Vec2 mousePos) const;
     bool hitTestAutoFireButton(Vec2 mousePos) const;
     bool hitTestAudioButton(Vec2 mousePos) const;
+    int hitTestCoopNetTab(Vec2 mousePos) const; // 0=Host, 1=Client, -1=none
     int hitTestDuelModeTab(Vec2 mousePos) const; // 0..3 or -1
     bool hitTestDuelConnectButton(Vec2 mousePos) const;
     int hitTestDuelRoomCard(Vec2 mousePos) const; // 0..1 or -1
@@ -190,6 +206,7 @@ private:
                     SDL_Color accent, bool hovered, int textTier = 2) const;
 
     SDL_Rect getStartButtonRect() const;
+    SDL_Rect getCoopModeButtonRect() const;
     SDL_Rect getDuelModeButtonRect() const;
     SDL_Rect getHelpButtonRect() const;
     SDL_Rect getDifficultyButtonRect() const;
