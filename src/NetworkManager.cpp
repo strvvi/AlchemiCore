@@ -23,11 +23,31 @@
 #endif
 
 #include <algorithm>
+#include <cstdio>
 #include <cstring>
 
 namespace {
 constexpr uint32_t PKT_MAGIC = 0x414C4348u; // "ALCH"
 constexpr float PEER_TIMEOUT_SEC = 4.5f;
+
+// Pure-C++ IPv4 helpers (immune to MinGW/Windows SDK _WIN32_WINNT header-order quirks)
+bool parseIpv4(const std::string& ip, in_addr& outAddr) {
+    unsigned int a = 0, b = 0, c = 0, d = 0;
+    char extra = 0;
+    if (std::sscanf(ip.c_str(), "%u.%u.%u.%u%c", &a, &b, &c, &d, &extra) != 4) return false;
+    if (a > 255 || b > 255 || c > 255 || d > 255) return false;
+    uint32_t hostOrder = (a << 24) | (b << 16) | (c << 8) | d;
+    outAddr.s_addr = htonl(hostOrder);
+    return true;
+}
+
+std::string formatIpv4(const in_addr& addr) {
+    uint32_t h = ntohl(addr.s_addr);
+    char buf[32]{};
+    std::snprintf(buf, sizeof(buf), "%u.%u.%u.%u",
+                  (h >> 24) & 0xFFu, (h >> 16) & 0xFFu, (h >> 8) & 0xFFu, h & 0xFFu);
+    return std::string(buf);
+}
 
 #ifdef _WIN32
 using SockLenType = int;
@@ -126,16 +146,13 @@ std::string NetworkManager::detectLocalIpAddress() {
     sockaddr_in remote{};
     remote.sin_family = AF_INET;
     remote.sin_port = htons(53);
-    inet_pton(AF_INET, "8.8.8.8", &remote.sin_addr);
+    parseIpv4("8.8.8.8", remote.sin_addr);
     std::string result = "127.0.0.1";
     if (connect(s, reinterpret_cast<sockaddr*>(&remote), sizeof(remote)) == 0) {
         sockaddr_in local{};
         int len = sizeof(local);
         if (getsockname(s, reinterpret_cast<sockaddr*>(&local), &len) == 0) {
-            char buf[INET_ADDRSTRLEN]{};
-            if (inet_ntop(AF_INET, &local.sin_addr, buf, sizeof(buf))) {
-                result = buf;
-            }
+            result = formatIpv4(local.sin_addr);
         }
     }
     closesocket(s);
@@ -280,7 +297,7 @@ bool NetworkManager::connectToHost(const std::string& hostIp, uint16_t gamePort)
     }
 
     in_addr parsed{};
-    if (inet_pton(AF_INET, hostIp.c_str(), &parsed) != 1) {
+    if (!parseIpv4(hostIp, parsed)) {
         statusText = "IP 格式錯誤：" + hostIp;
         return false;
     }
@@ -330,7 +347,7 @@ void NetworkManager::broadcastDiscoveryBeacon(CharacterId hostChar) {
     sockaddr_in loAddr{};
     loAddr.sin_family = AF_INET;
     loAddr.sin_port = htons(activeDiscPort);
-    inet_pton(AF_INET, "127.0.0.1", &loAddr.sin_addr);
+    parseIpv4("127.0.0.1", loAddr.sin_addr);
     sendto(discSock, reinterpret_cast<const char*>(&pkt), static_cast<int>(sizeof(pkt)), 0,
            reinterpret_cast<sockaddr*>(&loAddr), sizeof(loAddr));
 }
@@ -429,9 +446,7 @@ void NetworkManager::poll(float dt, CharacterId localChar, bool matchStarted, ui
             const auto* bw = reinterpret_cast<const BeaconWire*>(buf);
             if (bw->hdr.magic != PKT_MAGIC || bw->hdr.type != PKT_BEACON) continue;
 
-            char ipStr[INET_ADDRSTRLEN]{};
-            if (!inet_ntop(AF_INET, &from.sin_addr, ipStr, sizeof(ipStr))) continue;
-            std::string sip(ipStr);
+            std::string sip = formatIpv4(from.sin_addr);
             CharacterId hChar = static_cast<CharacterId>(std::min<uint8_t>(bw->hostChar, 3));
 
             bool found = false;
@@ -486,9 +501,7 @@ void NetworkManager::poll(float dt, CharacterId localChar, bool matchStarted, ui
                     connected = true;
                     timedOut = false;
                     timeSinceLastPeerPkt = 0.0f;
-                    char ipStr[INET_ADDRSTRLEN]{};
-                    inet_ntop(AF_INET, &from.sin_addr, ipStr, sizeof(ipStr));
-                    peerIp = ipStr;
+                    peerIp = formatIpv4(from.sin_addr);
                     lobbyState.hostChar = localChar;
                     lobbyState.clientChar = static_cast<CharacterId>(std::min<uint8_t>(hw->clientChar, 3));
                     statusText = "紅方已連線 (" + peerIp + ")！按 [SPACE] 開始對決";

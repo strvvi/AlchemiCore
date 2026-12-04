@@ -86,6 +86,7 @@ if(NOT USE_MACOS_FRAMEWORKS)
 endif()
 
 if(WIN32)
+    target_compile_definitions(alchemicore PRIVATE _WIN32_WINNT=0x0601 WIN32_LEAN_AND_MEAN NOMINMAX)
     target_link_libraries(alchemicore PRIVATE ws2_32)
 endif()
 
