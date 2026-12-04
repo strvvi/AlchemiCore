@@ -1,0 +1,73 @@
+name: Build Windows Standalone Release
+
+on:
+  push:
+    branches: [ main, master ]
+  workflow_dispatch:
+
+jobs:
+  build-windows:
+    runs-on: windows-latest
+    defaults:
+      run:
+        shell: msys2 {0}
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup MSYS2 (UCRT64 + SDL2)
+        uses: msys2/setup-msys2@v2
+        with:
+          msystem: UCRT64
+          update: true
+          install: >-
+            mingw-w64-ucrt-x86_64-gcc
+            mingw-w64-ucrt-x86_64-cmake
+            mingw-w64-ucrt-x86_64-ninja
+            mingw-w64-ucrt-x86_64-pkgconf
+            mingw-w64-ucrt-x86_64-SDL2
+            mingw-w64-ucrt-x86_64-SDL2_image
+            mingw-w64-ucrt-x86_64-SDL2_ttf
+            mingw-w64-ucrt-x86_64-SDL2_mixer
+
+      - name: Configure & Build (Ninja Release)
+        run: |
+          cmake -G Ninja -B build -DCMAKE_BUILD_TYPE=Release
+          cmake --build build
+
+      - name: Run Windows Headless Smoke Test (incl. Winsock2 Loopback)
+        run: |
+          SDL_VIDEODRIVER=dummy SDL_AUDIODRIVER=dummy ./build/alchemicore.exe --smoke-test --headless
+
+      - name: Package Standalone AlchemiCore-Windows.zip
+        run: |
+          mkdir -p dist/AlchemiCore-Windows
+          cp build/alchemicore.exe dist/AlchemiCore-Windows/
+          cp -r assets dist/AlchemiCore-Windows/
+
+          ldd build/alchemicore.exe | awk '/\/ucrt64\/bin\// {print $3}' | sort -u | while read -r dll; do
+            cp -u "$dll" dist/AlchemiCore-Windows/
+          done
+
+          cat << 'EOF' > dist/AlchemiCore-Windows/玩法說明_Windows.txt
+          AlchemiCore：元素防衛戰 (Windows 免安裝版)
+          ==========================================
+          1. 請先將整個壓縮檔「完整解壓縮」到資料夾內（不要在壓縮檔裡面直接點）。
+          2. 直接點兩下 alchemicore.exe 即可開始遊玩！
+          3. 第一次開啟若 Windows 跳出「Windows 已保護您的電腦」，點「其他資訊」→「仍要執行」即可。
+          4. 雙機連線對打：兩台電腦連同一個 Wi-Fi 或熱點，進「雙人推塔對決 [V]」，
+             一台選「區網建房 (藍方主機)」，另一台選「區網加入 (紅方連線)」即可開戰！
+             （支援 Windows 與 Mac 跨平台對打！）
+          EOF
+
+      - name: Zip Standalone Package
+        shell: pwsh
+        run: |
+          Compress-Archive -Path dist/AlchemiCore-Windows -DestinationPath dist/AlchemiCore-Windows.zip -Force
+
+      - name: Upload Windows Zip Artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: AlchemiCore-Windows
+          path: dist/AlchemiCore-Windows.zip
