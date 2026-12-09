@@ -110,14 +110,14 @@ inline std::string getSkinSpriteKey(CharacterId id, int skinId) {
 
 inline const std::vector<EmoteInfo>& getAllEmotes() {
     static const std::vector<EmoteInfo> emotes = {
-        {0, "emote_0", "emotes/emote_0.png", "呀哈！",   "呀哈！",   0,   {255, 215, 65, 255}},
-        {1, "emote_1", "emotes/emote_1.png", "讚啦！",   "讚啦！",   0,   {0, 229, 255, 255}},
-        {2, "emote_2", "emotes/emote_2.png", "嗚嗚...",  "嗚嗚...",  0,   {120, 185, 255, 255}},
-        {3, "emote_3", "emotes/emote_3.png", "加油！",   "加油！",   0,   {255, 130, 175, 255}},
-        {4, "emote_4", "emotes/emote_4.png", "震驚！",   "震驚！",   60,  {255, 165, 65, 255}},
-        {5, "emote_5", "emotes/emote_5.png", "笑死XD",   "笑死XD",   80,  {125, 240, 120, 255}},
-        {6, "emote_6", "emotes/emote_6.png", "快救我！", "快救我！", 90,  {255, 95, 115, 255}},
-        {7, "emote_7", "emotes/emote_7.png", "穩贏啦！", "穩贏啦！", 120, {215, 150, 255, 255}},
+        {0, "emote_0", "emotes/emote_0.png", "淡定吃瓜",   "淡定吃瓜",   0,   {118, 185, 132, 255}},
+        {1, "emote_1", "emotes/emote_1.png", "花圈好耶",   "花圈好耶",   0,   {90, 185, 234, 255}},
+        {2, "emote_2", "emotes/emote_2.png", "裝哭討拍",   "裝哭討拍",   0,   {126, 178, 224, 255}},
+        {3, "emote_3", "emotes/emote_3.png", "閃亮可愛",   "閃亮可愛",   0,   {245, 134, 158, 255}},
+        {4, "emote_4", "emotes/emote_4.png", "直接躺平",   "直接躺平",   80,  {165, 148, 138, 255}},
+        {5, "emote_5", "emotes/emote_5.png", "可愛罪！",   "可愛罪！",   110, {222, 158, 72, 255}},
+        {6, "emote_6", "emotes/emote_6.png", "略略略～",   "略略略～",   140, {146, 204, 72, 255}},
+        {7, "emote_7", "emotes/emote_7.png", "搖屁屁嘲諷", "搖屁屁嘲諷", 180, {242, 118, 128, 255}},
     };
     return emotes;
 }

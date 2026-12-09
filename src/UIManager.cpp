@@ -790,13 +790,13 @@ void UIManager::renderEmoteBubble(SDL_Renderer* renderer,
     Uint8 alpha = static_cast<Uint8>(245.0f * fade);
 
     const bool hasImg = textures.has(em.spriteKey);
-    int bw = static_cast<int>((hasImg ? 82.0f : 112.0f) * popScale);
-    int bh = static_cast<int>((hasImg ? 74.0f : 42.0f) * popScale);
+    int bw = static_cast<int>((hasImg ? 88.0f : 112.0f) * popScale);
+    int bh = static_cast<int>((hasImg ? 88.0f : 42.0f) * popScale);
     int bx = static_cast<int>(anchorPos.x) - bw / 2;
-    int by = static_cast<int>(anchorPos.y - 54.0f + floatY) - bh;
+    int by = static_cast<int>(anchorPos.y - 52.0f + floatY) - bh;
 
     SDL_Rect rect{bx, by, bw, bh};
-    SDL_SetRenderDrawColor(renderer, 18, 24, 38, static_cast<Uint8>(230.0f * fade));
+    SDL_SetRenderDrawColor(renderer, 255, 252, 244, static_cast<Uint8>(240.0f * fade));
     SDL_RenderFillRect(renderer, &rect);
     SDL_SetRenderDrawColor(renderer, em.accentColor.r, em.accentColor.g, em.accentColor.b, alpha);
     SDL_RenderDrawRect(renderer, &rect);
@@ -810,7 +810,7 @@ void UIManager::renderEmoteBubble(SDL_Renderer* renderer,
     if (hasImg) {
         textures.drawSprite(renderer, em.spriteKey,
                             {static_cast<float>(bx + bw / 2), static_cast<float>(by + bh / 2)},
-                            static_cast<float>(bw - 12), static_cast<float>(bh - 12), 0.0, false, alpha);
+                            static_cast<float>(bw - 10), static_cast<float>(bh - 10), 0.0, false, alpha);
     } else {
         SDL_Color txtCol = em.accentColor;
         txtCol.a = alpha;
@@ -2181,23 +2181,23 @@ void UIManager::renderCosmeticShop(SDL_Renderer* renderer,
             drawPanel(renderer, card, border, hover, 230);
 
             int cx = card.x + card.w / 2;
-            // Preview bubble inside card
-            SDL_Rect bub{cx - 56, card.y + 20, 112, 58};
-            SDL_SetRenderDrawColor(renderer, 255, 249, 236, 245);
+            // Preview sticker frame inside card
+            SDL_Rect bub{cx - 42, card.y + 14, 84, 84};
+            SDL_SetRenderDrawColor(renderer, 255, 252, 244, 245);
             SDL_RenderFillRect(renderer, &bub);
             SDL_Color bubBorder = remapColorForCozy(em.accentColor);
             SDL_SetRenderDrawColor(renderer, bubBorder.r, bubBorder.g, bubBorder.b, 220);
             SDL_RenderDrawRect(renderer, &bub);
 
             if (textures.has(em.spriteKey)) {
-                textures.drawSprite(renderer, em.spriteKey, {static_cast<float>(cx), static_cast<float>(card.y + 49)}, 52.0f, 52.0f);
+                textures.drawSprite(renderer, em.spriteKey, {static_cast<float>(cx), static_cast<float>(card.y + 56)}, 76.0f, 76.0f);
             } else {
-                drawText(renderer, em.bubbleText, cx, card.y + 39, em.accentColor, 2, true);
+                drawText(renderer, em.bubbleText, cx, card.y + 44, em.accentColor, 2, true);
             }
 
-            drawText(renderer, em.name, cx, card.y + 92, Constants::COLOR_WHITE, 2, true);
+            drawText(renderer, em.name, cx, card.y + 104, Constants::COLOR_WHITE, 2, true);
 
-            SDL_Rect actBtn{card.x + 24, card.y + 132, card.w - 48, 30};
+            SDL_Rect actBtn{card.x + 24, card.y + 136, card.w - 48, 30};
             if (!owned) {
                 drawButton(renderer, actBtn, "購買 " + std::to_string(em.price) + " ★G",
                            affordable ? Constants::COLOR_ELECTRIC : Constants::COLOR_TEXT_DIM,
