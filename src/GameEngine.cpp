@@ -982,9 +982,6 @@ void GameEngine::handleEvents() {
                     } else if (uiManager.hitTestDifficultyButton(mouseLogicalPos)) {
                         hardMode = !hardMode;
                         audioManager.playSfx("buy");
-                    } else if (uiManager.hitTestAutoFireButton(mouseLogicalPos)) {
-                        autoFireMode = !autoFireMode;
-                        audioManager.playSfx("buy");
                     } else if (uiManager.hitTestAudioButton(mouseLogicalPos)) {
                         audioManager.toggleMute();
                     }
@@ -1254,7 +1251,6 @@ void GameEngine::handleEvents() {
                 else if (key == SDLK_v) { state = GameState::DUEL_SELECT; audioManager.playSfx("buy"); }
                 else if (key == SDLK_h) state = GameState::HOW_TO_PLAY;
                 else if (key == SDLK_d) { hardMode = !hardMode; audioManager.playSfx("buy"); }
-                else if (key == SDLK_f) { autoFireMode = !autoFireMode; audioManager.playSfx("buy"); }
                 else if (key == SDLK_m) { audioManager.toggleMute(); }
                 else if (key == SDLK_ESCAPE) running = false;
             } else if (state == GameState::COOP_SELECT) {

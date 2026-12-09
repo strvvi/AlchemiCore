@@ -113,7 +113,7 @@ private:
     int highScore = 0;
     bool isNewRecord = false;
     bool hardMode = false;     // Ground hazard zones only spawn in Hard Mode
-    bool autoFireMode = false; // Hold-LMB continuous shooting toggle (off = semi-auto click)
+    bool autoFireMode = true;  // Hold-LMB continuous shooting enabled by default
     float elapsedTime = 0.0f;
 
     float shakeTimer = 0.0f;

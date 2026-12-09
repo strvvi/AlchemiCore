@@ -269,5 +269,6 @@ private:
     TTF_Font* fontLarge = nullptr;
     bool ttfInitialized = false;
     bool useBitmapFallback = true;
+    mutable bool cozyTheme = false;
     mutable std::map<std::string, CachedText> textCache;
 };

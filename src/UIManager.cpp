@@ -77,11 +77,13 @@ bool pointInRect(Vec2 p, const SDL_Rect& r) {
            p.y >= r.y && p.y <= (r.y + r.h);
 }
 
-void drawStatRow(SDL_Renderer* renderer, int x, int y, int filled, int total, SDL_Color col) {
+void drawStatRow(SDL_Renderer* renderer, int x, int y, int filled, int total, SDL_Color col, bool cozy = false) {
     for (int i = 0; i < total; ++i) {
         SDL_Rect seg{x + i * 24, y, 18, 8};
         if (i < filled) {
             SDL_SetRenderDrawColor(renderer, col.r, col.g, col.b, 240);
+        } else if (cozy) {
+            SDL_SetRenderDrawColor(renderer, 226, 216, 204, 220);
         } else {
             SDL_SetRenderDrawColor(renderer, 42, 54, 76, 175);
         }
@@ -92,10 +94,48 @@ void drawStatRow(SDL_Renderer* renderer, int x, int y, int filled, int total, SD
 void drawMenuBackdrop(SDL_Renderer* renderer, const TextureManager& textures) {
     if (SDL_Texture* bg = textures.get("menu_bg")) {
         SDL_RenderCopy(renderer, bg, nullptr, nullptr);
+        // Gentle sunlit cream glaze so foreground pastel cards read effortlessly
+        SDL_SetRenderDrawColor(renderer, 255, 253, 246, 28);
+        SDL_Rect full{0, 0, Constants::SCREEN_WIDTH, Constants::SCREEN_HEIGHT};
+        SDL_RenderFillRect(renderer, &full);
+    } else {
+        SDL_SetRenderDrawColor(renderer, 248, 244, 236, 255);
+        SDL_Rect full{0, 0, Constants::SCREEN_WIDTH, Constants::SCREEN_HEIGHT};
+        SDL_RenderFillRect(renderer, &full);
     }
-    SDL_SetRenderDrawColor(renderer, 10, 16, 28, 155);
-    SDL_Rect full{0, 0, Constants::SCREEN_WIDTH, Constants::SCREEN_HEIGHT};
-    SDL_RenderFillRect(renderer, &full);
+}
+
+struct CozyThemeGuard {
+    bool& flag;
+    bool prev;
+    explicit CozyThemeGuard(bool& f) : flag(f), prev(f) { flag = true; }
+    ~CozyThemeGuard() { flag = prev; }
+};
+
+SDL_Color remapColorForCozy(SDL_Color c) {
+    // Remap pure white & dark-theme neons to warm, high-contrast storybook ink colors on cream cards
+    if (c.r >= 240 && c.g >= 240 && c.b >= 240) {
+        return {78, 62, 54, c.a};       // Warm Cocoa Brown (#4E3E36)
+    }
+    if (c.r == Constants::COLOR_TEXT_DIM.r && c.g == Constants::COLOR_TEXT_DIM.g && c.b == Constants::COLOR_TEXT_DIM.b) {
+        return {130, 112, 100, c.a};    // Soft Warm Taupe
+    }
+    if (c.r == Constants::COLOR_REACTOR.r && c.g == Constants::COLOR_REACTOR.g && c.b == Constants::COLOR_REACTOR.b) {
+        return {42, 134, 184, c.a};     // Cerulean Sky Blue
+    }
+    if (c.r == Constants::COLOR_ELECTRIC.r && c.g == Constants::COLOR_ELECTRIC.g && c.b == Constants::COLOR_ELECTRIC.b) {
+        return {196, 128, 22, c.a};     // Warm Honey Amber
+    }
+    if (c.r == Constants::COLOR_ACID.r && c.g == Constants::COLOR_ACID.g && c.b == Constants::COLOR_ACID.b) {
+        return {56, 152, 96, c.a};      // Fresh Meadow Mint Green
+    }
+    if (c.r == Constants::COLOR_WATER.r && c.g == Constants::COLOR_WATER.g && c.b == Constants::COLOR_WATER.b) {
+        return {66, 136, 208, c.a};     // Soft Storybook Blue
+    }
+    if (c.r > 235 && c.g > 200 && c.b < 110) {
+        return {196, 128, 22, c.a};     // Warm Honey Gold
+    }
+    return c;
 }
 
 } // namespace
@@ -173,6 +213,38 @@ void UIManager::shutdown() {
 
 void UIManager::drawPanel(SDL_Renderer* renderer, const SDL_Rect& rect, SDL_Color accent,
                           bool hovered, Uint8 bgAlpha) const {
+    if (cozyTheme) {
+        SDL_Color a = remapColorForCozy(accent);
+        // Warm pastel drop shadow
+        SDL_Rect shadow{rect.x + 4, rect.y + 5, rect.w, rect.h};
+        SDL_SetRenderDrawColor(renderer, 128, 106, 90, 48);
+        SDL_RenderFillRect(renderer, &shadow);
+
+        // Warm cream storybook card fill
+        Uint8 alpha = std::max<Uint8>(bgAlpha, 224);
+        SDL_SetRenderDrawColor(renderer,
+                               hovered ? 255 : 255,
+                               hovered ? 248 : 252,
+                               hovered ? 230 : 244,
+                               alpha);
+        SDL_RenderFillRect(renderer, &rect);
+
+        // Soft pastel top accent ribbon
+        SDL_Rect topStrip{rect.x, rect.y, rect.w, 5};
+        SDL_SetRenderDrawColor(renderer, a.r, a.g, a.b, hovered ? 245 : 205);
+        SDL_RenderFillRect(renderer, &topStrip);
+
+        // Warm cocoa-brown / accent border
+        SDL_SetRenderDrawColor(renderer, hovered ? a.r : 156, hovered ? a.g : 134, hovered ? a.b : 118, hovered ? 240 : 185);
+        SDL_RenderDrawRect(renderer, &rect);
+        if (hovered) {
+            SDL_Rect glow{rect.x - 2, rect.y - 2, rect.w + 4, rect.h + 4};
+            SDL_SetRenderDrawColor(renderer, a.r, a.g, a.b, 175);
+            SDL_RenderDrawRect(renderer, &glow);
+        }
+        return;
+    }
+
     // Soft drop shadow
     SDL_Rect shadow{rect.x + 5, rect.y + 6, rect.w, rect.h};
     SDL_SetRenderDrawColor(renderer, 4, 8, 16, 120);
@@ -203,6 +275,39 @@ void UIManager::drawPanel(SDL_Renderer* renderer, const SDL_Rect& rect, SDL_Colo
 
 void UIManager::drawButton(SDL_Renderer* renderer, const SDL_Rect& rect, const std::string& label,
                            SDL_Color accent, bool hovered, int textTier) const {
+    if (cozyTheme) {
+        SDL_Color a = remapColorForCozy(accent);
+        SDL_Rect shadow{rect.x + 3, rect.y + 4, rect.w, rect.h};
+        SDL_SetRenderDrawColor(renderer, 128, 106, 90, 52);
+        SDL_RenderFillRect(renderer, &shadow);
+
+        if (hovered) {
+            SDL_SetRenderDrawColor(renderer,
+                                   static_cast<Uint8>(255 - (255 - a.r) * 0.20f),
+                                   static_cast<Uint8>(252 - (252 - a.g) * 0.20f),
+                                   static_cast<Uint8>(244 - (244 - a.b) * 0.20f),
+                                   248);
+        } else {
+            SDL_SetRenderDrawColor(renderer, 255, 251, 240, 242);
+        }
+        SDL_RenderFillRect(renderer, &rect);
+
+        SDL_Rect leftTab{rect.x, rect.y, 7, rect.h};
+        SDL_SetRenderDrawColor(renderer, a.r, a.g, a.b, 240);
+        SDL_RenderFillRect(renderer, &leftTab);
+
+        SDL_SetRenderDrawColor(renderer, hovered ? a.r : 162, hovered ? a.g : 140, hovered ? a.b : 124, hovered ? 245 : 195);
+        SDL_RenderDrawRect(renderer, &rect);
+        if (hovered) {
+            SDL_Rect outer{rect.x - 1, rect.y - 1, rect.w + 2, rect.h + 2};
+            SDL_RenderDrawRect(renderer, &outer);
+        }
+
+        int textY = rect.y + (rect.h - (textTier >= 2 ? 26 : 18)) / 2;
+        drawText(renderer, label, rect.x + rect.w / 2 + 2, textY, {78, 62, 54, 255}, textTier, true, false);
+        return;
+    }
+
     SDL_Rect shadow{rect.x + 4, rect.y + 5, rect.w, rect.h};
     SDL_SetRenderDrawColor(renderer, 4, 8, 16, 130);
     SDL_RenderFillRect(renderer, &shadow);
@@ -297,16 +402,24 @@ void UIManager::drawText(SDL_Renderer* renderer, const std::string& text,
 
     const CachedText& ct = it->second;
     int drawX = centered ? (x - ct.w / 2) : x;
+    SDL_Color drawCol = cozyTheme ? remapColorForCozy(color) : color;
 
     if (shadow) {
-        SDL_SetTextureColorMod(ct.tex, 6, 10, 18);
-        SDL_SetTextureAlphaMod(ct.tex, static_cast<Uint8>(color.a * 0.75f));
-        SDL_Rect sDst{drawX + 2, y + 2, ct.w, ct.h};
-        SDL_RenderCopy(renderer, ct.tex, nullptr, &sDst);
+        if (cozyTheme) {
+            SDL_SetTextureColorMod(ct.tex, 255, 252, 244);
+            SDL_SetTextureAlphaMod(ct.tex, static_cast<Uint8>(drawCol.a * 0.70f));
+            SDL_Rect sDst{drawX + 1, y + 1, ct.w, ct.h};
+            SDL_RenderCopy(renderer, ct.tex, nullptr, &sDst);
+        } else {
+            SDL_SetTextureColorMod(ct.tex, 6, 10, 18);
+            SDL_SetTextureAlphaMod(ct.tex, static_cast<Uint8>(drawCol.a * 0.75f));
+            SDL_Rect sDst{drawX + 2, y + 2, ct.w, ct.h};
+            SDL_RenderCopy(renderer, ct.tex, nullptr, &sDst);
+        }
     }
 
-    SDL_SetTextureColorMod(ct.tex, color.r, color.g, color.b);
-    SDL_SetTextureAlphaMod(ct.tex, color.a);
+    SDL_SetTextureColorMod(ct.tex, drawCol.r, drawCol.g, drawCol.b);
+    SDL_SetTextureAlphaMod(ct.tex, drawCol.a);
     SDL_Rect dst{drawX, y, ct.w, ct.h};
     SDL_RenderCopy(renderer, ct.tex, nullptr, &dst);
 }
@@ -757,29 +870,25 @@ void UIManager::renderMenu(SDL_Renderer* renderer,
                            Vec2 mousePos,
                            int highScore,
                            bool hardMode,
-                           bool autoFireMode,
+                           bool /*autoFireMode*/,
                            bool audioMuted,
                            float menuTime) const {
+    CozyThemeGuard guard(cozyTheme);
     drawMenuBackdrop(renderer, textures);
 
-    // Center hero showcase panel
-    SDL_Rect heroCard{Constants::SCREEN_WIDTH / 2 - 470, 56, 940, 456};
-    drawPanel(renderer, heroCard, Constants::COLOR_REACTOR, false, 205);
+    // Airy floating cream storybook showcase card (plenty of breathing room!)
+    SDL_Rect heroCard{Constants::SCREEN_WIDTH / 2 - 470, 58, 940, 442};
+    drawPanel(renderer, heroCard, {90, 185, 234, 255}, false, 222);
 
-    // Top-right Star-Coin Cosmetic & Emote Shop Button inside Menu
-    SDL_Rect cosBtn{Constants::SCREEN_WIDTH / 2 + 228, 72, 224, 42};
-    drawButton(renderer, cosBtn,
-               "造型＆表情商店 [T] (" + std::to_string(save.getStarCoins()) + "★G)",
-               Constants::COLOR_ELECTRIC, pointInRect(mousePos, cosBtn), 1);
+    drawText(renderer, "ALCHEMICORE：元素防衛戰", Constants::SCREEN_WIDTH / 2, 86, {42, 134, 184, 255}, 3, true);
+    drawText(renderer, "四元素連鎖反應 × 討伐史萊姆冒險", Constants::SCREEN_WIDTH / 2, 146, {108, 90, 78, 255}, 2, true);
 
-    drawText(renderer, "ALCHEMICORE：元素防衛戰", Constants::SCREEN_WIDTH / 2, 86, Constants::COLOR_REACTOR, 3, true);
-    drawText(renderer, "四元素連鎖反應 × 擊殺賺金幣買裝備", Constants::SCREEN_WIDTH / 2, 148, Constants::COLOR_WHITE, 2, true);
-
+    std::ostringstream meta;
     if (highScore > 0) {
-        std::ostringstream hs;
-        hs << "★ 歷史最高紀錄：" << highScore << " 分 ★";
-        drawText(renderer, hs.str(), Constants::SCREEN_WIDTH / 2, 188, Constants::COLOR_ELECTRIC, 2, true);
+        meta << "★ 最高紀錄：" << highScore << " 分   ｜   ";
     }
+    meta << "星光幣：" << save.getStarCoins() << " ★G";
+    drawText(renderer, meta.str(), Constants::SCREEN_WIDTH / 2, 188, {196, 128, 22, 255}, 2, true);
 
     // Showcase all 4 cute Chiikawa heroes (with their equipped skins!) bobbing happily in the center!
     constexpr CharacterId ids[4] = {
@@ -792,55 +901,53 @@ void UIManager::renderMenu(SDL_Renderer* renderer,
         float bob = std::sin(menuTime * 3.2f + static_cast<float>(i) * 1.1f) * 6.0f;
         Vec2 pos{cx, 316.0f + bob};
 
-        RenderUtils::drawFilledCircle(renderer, {cx, 318.0f}, 56.0f, p.accentColor, 38);
-        RenderUtils::drawCircleOutline(renderer, {cx, 318.0f}, 56.0f, p.accentColor, 180, 32);
+        RenderUtils::drawFilledCircle(renderer, {cx, 318.0f}, 56.0f, p.accentColor, 48);
+        RenderUtils::drawCircleOutline(renderer, {cx, 318.0f}, 56.0f, p.accentColor, 185, 32);
         textures.drawCharacterSprite(renderer, ids[i], eqSkin, pos, 108.0f, 108.0f, 0.0, false, 255);
-        drawText(renderer, p.name, static_cast<int>(cx), 388, Constants::COLOR_WHITE, 2, true);
+        drawText(renderer, p.name, static_cast<int>(cx), 388, {78, 62, 54, 255}, 2, true);
         drawText(renderer, eqSkin > 0 ? Cosmetics::getSkinInfo(ids[i], eqSkin).name : p.weaponLabel,
-                 static_cast<int>(cx), 418, eqSkin > 0 ? Constants::COLOR_ELECTRIC : p.accentColor, 1, true);
+                 static_cast<int>(cx), 420, eqSkin > 0 ? SDL_Color{196, 128, 22, 255} : SDL_Color{130, 112, 100, 255}, 1, true);
     }
-
-    drawText(renderer, "提示：擊殺史萊姆可賺金幣，隨時按 [B] 或過關時都能進裝備商店升級攻速、傷害與冷卻！",
-             Constants::SCREEN_WIDTH / 2, 466, Constants::COLOR_TEXT_DIM, 1, true);
 
     SDL_Rect startBtn = getStartButtonRect();
     SDL_Rect coopBtn  = getCoopModeButtonRect();
     SDL_Rect duelBtn  = getDuelModeButtonRect();
     SDL_Rect helpBtn  = getHelpButtonRect();
     SDL_Rect diffBtn  = getDifficultyButtonRect();
-    SDL_Rect fireBtn  = getAutoFireButtonRect();
+    SDL_Rect cosBtn   = getAutoFireButtonRect(); // Reclaimed 3rd bottom slot for Cosmetic & Emote Shop!
     SDL_Rect audioBtn = getAudioButtonRect();
 
     // Top Row: 3 Main Game Modes side-by-side!
-    drawButton(renderer, startBtn, "單人故事闖關 [SPACE]", Constants::COLOR_REACTOR, pointInRect(mousePos, startBtn), 2);
-    drawButton(renderer, coopBtn,  "雙人合作闖關 [C]",     Constants::COLOR_ACID,    pointInRect(mousePos, coopBtn), 2);
-    drawButton(renderer, duelBtn,  "雙人推塔對決 [V]",     {255, 115, 155, 255},     pointInRect(mousePos, duelBtn), 2);
+    drawButton(renderer, startBtn, "單人故事闖關 [SPACE]", {90, 185, 234, 255},  pointInRect(mousePos, startBtn), 2);
+    drawButton(renderer, coopBtn,  "雙人合作闖關 [C]",     {92, 192, 134, 255},  pointInRect(mousePos, coopBtn), 2);
+    drawButton(renderer, duelBtn,  "雙人推塔對決 [V]",     {245, 134, 158, 255}, pointInRect(mousePos, duelBtn), 2);
 
-    // Bottom Row: Help + 3 Settings Toggles
-    drawButton(renderer, helpBtn, "玩法與技能說明 [H]", Constants::COLOR_ELECTRIC, pointInRect(mousePos, helpBtn), 1);
+    // Bottom Row: Help | Difficulty | Cosmetic & Emote Shop | Audio
+    drawButton(renderer, helpBtn, "玩法與技能說明 [H]", {166, 138, 224, 255}, pointInRect(mousePos, helpBtn), 1);
 
     drawButton(renderer, diffBtn,
                hardMode ? "難度：困難(紅圈) [D]" : "難度：普通(無圈) [D]",
-               hardMode ? Constants::COLOR_DANGER : Constants::COLOR_ACID,
+               hardMode ? SDL_Color{232, 95, 108, 255} : SDL_Color{92, 192, 134, 255},
                pointInRect(mousePos, diffBtn), 1);
 
-    drawButton(renderer, fireBtn,
-               autoFireMode ? "連擊：開(連射) [F]" : "連擊：關(單點) [F]",
-               autoFireMode ? Constants::COLOR_ELECTRIC : Constants::COLOR_REACTOR,
-               pointInRect(mousePos, fireBtn), 1);
+    drawButton(renderer, cosBtn,
+               "★ 造型＆表情商店 [T]",
+               {235, 168, 52, 255},
+               pointInRect(mousePos, cosBtn), 1);
 
     drawButton(renderer, audioBtn,
                audioMuted ? "音樂音效：靜音 [M]" : "音樂音效：開啟 [M]",
-               audioMuted ? Constants::COLOR_TEXT_DIM : Constants::COLOR_ACID,
+               audioMuted ? SDL_Color{165, 152, 142, 255} : SDL_Color{92, 192, 134, 255},
                pointInRect(mousePos, audioBtn), 1);
 
-    drawText(renderer, "按 [ESC] 離開遊戲", Constants::SCREEN_WIDTH / 2, 666, Constants::COLOR_TEXT_DIM, 1, true);
+    drawText(renderer, "按 [ESC] 離開遊戲", Constants::SCREEN_WIDTH / 2, 668, {118, 100, 88, 255}, 1, true);
 }
 
 void UIManager::renderHowToPlay(SDL_Renderer* renderer,
                                 const TextureManager& textures,
                                 Vec2 mousePos,
                                 float /*menuTime*/) const {
+    CozyThemeGuard guard(cozyTheme);
     drawMenuBackdrop(renderer, textures);
 
     drawText(renderer, "討伐指南：玩法、元素反應與夥伴技能", Constants::SCREEN_WIDTH / 2, 28, Constants::COLOR_REACTOR, 3, true);
@@ -929,7 +1036,7 @@ SDL_Rect UIManager::getCharacterCardRect(int index) const {
 }
 
 bool UIManager::hitTestMenuCosmeticButton(Vec2 mousePos) const {
-    return pointInRect(mousePos, {Constants::SCREEN_WIDTH / 2 + 228, 72, 224, 42});
+    return pointInRect(mousePos, getAutoFireButtonRect());
 }
 
 bool UIManager::hitTestWorldMapCosmeticButton(Vec2 mousePos) const {
@@ -972,6 +1079,7 @@ void UIManager::renderCharacterSelect(SDL_Renderer* renderer,
                                       const SaveManager& save,
                                       Vec2 mousePos,
                                       float menuTime) const {
+    CozyThemeGuard guard(cozyTheme);
     drawMenuBackdrop(renderer, textures);
 
     drawText(renderer, "選擇角色與造型", Constants::SCREEN_WIDTH / 2, 42, Constants::COLOR_REACTOR, 3, true);
@@ -1021,13 +1129,13 @@ void UIManager::renderCharacterSelect(SDL_Renderer* renderer,
         int statLabelX = card.x + 32;
         int statBarX = card.x + 118;
         drawText(renderer, "火力輸出", statLabelX, card.y + 234, Constants::COLOR_TEXT_DIM, 1, false);
-        drawStatRow(renderer, statBarX, card.y + 240, prof.statOffense, 5, Constants::COLOR_FIRE);
+        drawStatRow(renderer, statBarX, card.y + 240, prof.statOffense, 5, {245, 118, 92, 255}, true);
 
         drawText(renderer, "機動速度", statLabelX, card.y + 260, Constants::COLOR_TEXT_DIM, 1, false);
-        drawStatRow(renderer, statBarX, card.y + 266, prof.statSpeed, 5, Constants::COLOR_ELECTRIC);
+        drawStatRow(renderer, statBarX, card.y + 266, prof.statSpeed, 5, {235, 178, 52, 255}, true);
 
         drawText(renderer, "守護能力", statLabelX, card.y + 286, Constants::COLOR_TEXT_DIM, 1, false);
-        drawStatRow(renderer, statBarX, card.y + 292, prof.statDefense, 5, Constants::COLOR_REACTOR);
+        drawStatRow(renderer, statBarX, card.y + 292, prof.statDefense, 5, {90, 185, 234, 255}, true);
 
         drawText(renderer, "【被動天賦】", cx, card.y + 324, Constants::COLOR_TEXT_DIM, 1, true);
         drawText(renderer, prof.passiveDesc, cx, card.y + 348, Constants::COLOR_WHITE, 1, true);
@@ -1340,6 +1448,7 @@ void UIManager::renderWorldMap(SDL_Renderer* renderer,
                                bool hardMode,
                                Vec2 mousePos,
                                float menuTime) const {
+    CozyThemeGuard guard(cozyTheme);
     drawMenuBackdrop(renderer, textures);
 
     // Top Header Bar: Hero Button | Title | Permanent Star Coins & Total Stars
@@ -1559,6 +1668,7 @@ void UIManager::renderCoopSelectScreen(SDL_Renderer* renderer,
                                        const std::vector<DiscoveredRoom>& discoveredRooms,
                                        Vec2 mousePos,
                                        float menuTime) const {
+    CozyThemeGuard guard(cozyTheme);
     drawMenuBackdrop(renderer, textures);
 
     drawText(renderer, "雙人連線合作闖關｜共同守護反應爐", Constants::SCREEN_WIDTH / 2, 22, Constants::COLOR_ACID, 3, true);
@@ -1704,6 +1814,7 @@ void UIManager::renderDuelSelectScreen(SDL_Renderer* renderer,
                                        const std::vector<DiscoveredRoom>& discoveredRooms,
                                        Vec2 mousePos,
                                        float menuTime) const {
+    CozyThemeGuard guard(cozyTheme);
     drawMenuBackdrop(renderer, textures);
 
     drawText(renderer, "雙人推塔對決｜模式與選角大廳", Constants::SCREEN_WIDTH / 2, 22, {255, 130, 175, 255}, 3, true);
@@ -1954,6 +2065,7 @@ void UIManager::renderCosmeticShop(SDL_Renderer* renderer,
                                    const std::string& statusMsg,
                                    Vec2 mousePos,
                                    float menuTime) const {
+    CozyThemeGuard guard(cozyTheme);
     drawMenuBackdrop(renderer, textures);
 
     // Top Header Bar
@@ -2019,7 +2131,7 @@ void UIManager::renderCosmeticShop(SDL_Renderer* renderer,
 
             if (!hasArt) {
                 SDL_Rect tag{cx - 46, card.y + 104, 92, 20};
-                SDL_SetRenderDrawColor(renderer, 30, 38, 56, 235);
+                SDL_SetRenderDrawColor(renderer, 245, 236, 224, 240);
                 SDL_RenderFillRect(renderer, &tag);
                 drawText(renderer, "待補圖槽位", cx, card.y + 106, Constants::COLOR_TEXT_DIM, 1, true);
             }
@@ -2071,9 +2183,10 @@ void UIManager::renderCosmeticShop(SDL_Renderer* renderer,
             int cx = card.x + card.w / 2;
             // Preview bubble inside card
             SDL_Rect bub{cx - 56, card.y + 20, 112, 58};
-            SDL_SetRenderDrawColor(renderer, 16, 22, 36, 235);
+            SDL_SetRenderDrawColor(renderer, 255, 249, 236, 245);
             SDL_RenderFillRect(renderer, &bub);
-            SDL_SetRenderDrawColor(renderer, em.accentColor.r, em.accentColor.g, em.accentColor.b, 220);
+            SDL_Color bubBorder = remapColorForCozy(em.accentColor);
+            SDL_SetRenderDrawColor(renderer, bubBorder.r, bubBorder.g, bubBorder.b, 220);
             SDL_RenderDrawRect(renderer, &bub);
 
             if (textures.has(em.spriteKey)) {
