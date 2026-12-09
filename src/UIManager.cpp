@@ -2007,9 +2007,9 @@ SDL_Rect getCosmeticBackRect() { return {48, 24, 176, 44}; }
 SDL_Rect getCosmeticTabRect(int tab) { return {Constants::SCREEN_WIDTH / 2 - 260 + tab * 270, 92, 250, 44}; }
 SDL_Rect getCosmeticCharTabRect(int idx) { return {Constants::SCREEN_WIDTH / 2 - 390 + idx * 200, 148, 180, 38}; }
 SDL_Rect getCosmeticSkinCardRect(int idx) {
-    int col = idx % 3;
-    int row = idx / 3;
-    return {114 + col * 360, 204 + row * 224, 332, 206};
+    int col = idx % 4;
+    int row = idx / 4;
+    return {78 + col * 286, 204 + row * 224, 266, 206};
 }
 SDL_Rect getCosmeticEmoteSlotRect(int slot) {
     return {140 + slot * 256, 152, 232, 54};

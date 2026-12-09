@@ -62,7 +62,7 @@ struct ActiveEmoteBubble {
 
 namespace Cosmetics {
 
-static constexpr int MAX_SKINS_PER_CHAR = 6; // 0 (default) + up to 5 purchasable skins
+static constexpr int MAX_SKINS_PER_CHAR = 8; // 0 (default) + up to 7 purchasable skins
 static constexpr int TOTAL_EMOTES = 8;
 static constexpr int EMOTE_SLOTS = 4;        // Hotkeys 5 / 6 / 7 / 8
 
@@ -80,18 +80,21 @@ inline const std::vector<SkinInfo>& getSkinsForCharacter(CharacterId id) {
         {CharacterId::HACHIWARE, 3, "hachiware_skin3", "skins/hachiware_skin3.png", "造型欄位 3", 180, {180, 155, 255, 255}, "攻擊力 +8%｜暴擊 +6%｜範圍 +8%",     0.08f, 0.00f, 0.00f, 0.06f, 0.08f,  0.0f},
     };
     static const std::vector<SkinInfo> usagiSkins = {
-        {CharacterId::USAGI, 0, "usagi",       "char_usagi.png",        "經典烏薩奇", 0,   {255, 205, 55, 255},  "經典造型（無額外加成）",             0.00f, 0.00f, 0.00f, 0.00f, 0.00f,  0.0f},
-        {CharacterId::USAGI, 1, "usagi_skin1", "skins/usagi_skin1.png", "藍帽披風",   100, {145, 195, 255, 255}, "冷卻縮減 -6%",                       0.00f, 0.00f, 0.06f, 0.00f, 0.00f,  0.0f},
-        {CharacterId::USAGI, 2, "usagi_skin2", "skins/usagi_skin2.png", "垂耳烏薩奇", 120, {255, 225, 145, 255}, "移動速度 +8%",                       0.00f, 0.08f, 0.00f, 0.00f, 0.00f,  0.0f},
-        {CharacterId::USAGI, 3, "usagi_skin3", "skins/usagi_skin3.png", "聖誕烏薩奇", 150, {255, 95, 95, 255},   "攻擊力 +5%｜生命上限 +20",           0.05f, 0.00f, 0.00f, 0.00f, 0.00f, 20.0f},
-        {CharacterId::USAGI, 4, "usagi_skin4", "skins/usagi_skin4.png", "大蔥烏薩奇", 180, {110, 235, 130, 255}, "攻擊力 +10%",                        0.10f, 0.00f, 0.00f, 0.00f, 0.00f,  0.0f},
-        {CharacterId::USAGI, 5, "usagi_skin5", "skins/usagi_skin5.png", "魔法烏薩奇", 220, {255, 200, 75, 255},  "攻擊 +8%｜暴擊 +8%｜範圍 +10%",      0.08f, 0.00f, 0.00f, 0.08f, 0.10f,  0.0f},
+        {CharacterId::USAGI, 0, "usagi",       "char_usagi.png",        "經典烏薩奇",   0,   {255, 205, 55, 255},  "經典造型（無額外加成）",             0.00f, 0.00f, 0.00f, 0.00f, 0.00f,  0.0f},
+        {CharacterId::USAGI, 1, "usagi_skin1", "skins/usagi_skin1.png", "藍帽披風",     100, {145, 195, 255, 255}, "冷卻縮減 -6%",                       0.00f, 0.00f, 0.06f, 0.00f, 0.00f,  0.0f},
+        {CharacterId::USAGI, 2, "usagi_skin2", "skins/usagi_skin2.png", "垂耳烏薩奇",   120, {255, 225, 145, 255}, "移動速度 +8%",                       0.00f, 0.08f, 0.00f, 0.00f, 0.00f,  0.0f},
+        {CharacterId::USAGI, 3, "usagi_skin3", "skins/usagi_skin3.png", "聖誕烏薩奇",   150, {255, 95, 95, 255},   "攻擊力 +5%｜生命上限 +20",           0.05f, 0.00f, 0.00f, 0.00f, 0.00f, 20.0f},
+        {CharacterId::USAGI, 4, "usagi_skin4", "skins/usagi_skin4.png", "大蔥烏薩奇",   180, {110, 235, 130, 255}, "攻擊力 +10%",                        0.10f, 0.00f, 0.00f, 0.00f, 0.00f,  0.0f},
+        {CharacterId::USAGI, 5, "usagi_skin5", "skins/usagi_skin5.png", "魔法烏薩奇",   220, {255, 200, 75, 255},  "攻擊 +8%｜暴擊 +8%｜範圍 +10%",      0.08f, 0.00f, 0.00f, 0.08f, 0.10f,  0.0f},
+        {CharacterId::USAGI, 6, "usagi_skin6", "skins/usagi_skin6.png", "草帽巫師兔",   200, {125, 205, 105, 255}, "攻擊 +8%｜冷卻 -8%｜範圍 +8%",       0.08f, 0.00f, 0.08f, 0.00f, 0.08f,  0.0f},
+        {CharacterId::USAGI, 7, "usagi_skin7", "skins/usagi_skin7.png", "雷射眼睡衣兔", 250, {255, 215, 65, 255},  "攻擊力 +12%｜暴擊率 +10%",           0.12f, 0.00f, 0.00f, 0.10f, 0.00f,  0.0f},
     };
     static const std::vector<SkinInfo> momongaSkins = {
-        {CharacterId::MOMONGA, 0, "momonga",       "char_momonga.png",        "經典小桃",   0,   {155, 225, 255, 255}, "經典造型（無額外加成）",             0.00f, 0.00f, 0.00f, 0.00f, 0.00f,  0.0f},
-        {CharacterId::MOMONGA, 1, "momonga_skin1", "skins/momonga_skin1.png", "造型欄位 1", 100, {255, 165, 210, 255}, "冷卻縮減 -6%",                       0.00f, 0.00f, 0.06f, 0.00f, 0.00f,  0.0f},
-        {CharacterId::MOMONGA, 2, "momonga_skin2", "skins/momonga_skin2.png", "造型欄位 2", 140, {180, 240, 255, 255}, "移動速度 +8%｜攻擊 +5%",             0.05f, 0.08f, 0.00f, 0.00f, 0.00f,  0.0f},
-        {CharacterId::MOMONGA, 3, "momonga_skin3", "skins/momonga_skin3.png", "造型欄位 3", 180, {255, 215, 115, 255}, "攻擊 +8%｜暴擊 +6%｜冷卻 -6%",       0.08f, 0.00f, 0.06f, 0.06f, 0.00f,  0.0f},
+        {CharacterId::MOMONGA, 0, "momonga",       "char_momonga.png",        "經典小桃",     0,   {155, 225, 255, 255}, "經典造型（無額外加成）",             0.00f, 0.00f, 0.00f, 0.00f, 0.00f,  0.0f},
+        {CharacterId::MOMONGA, 1, "momonga_skin1", "skins/momonga_skin1.png", "粉桃耳朵",     100, {255, 145, 185, 255}, "冷卻縮減 -6%",                       0.00f, 0.00f, 0.06f, 0.00f, 0.00f,  0.0f},
+        {CharacterId::MOMONGA, 2, "momonga_skin2", "skins/momonga_skin2.png", "夏威夷小桃",   140, {120, 215, 145, 255}, "移動速度 +8%｜攻擊 +5%",             0.05f, 0.08f, 0.00f, 0.00f, 0.00f,  0.0f},
+        {CharacterId::MOMONGA, 3, "momonga_skin3", "skins/momonga_skin3.png", "暗黑魔法小桃", 180, {165, 145, 215, 255}, "攻擊 +8%｜暴擊 +6%｜冷卻 -6%",       0.08f, 0.00f, 0.06f, 0.06f, 0.00f,  0.0f},
+        {CharacterId::MOMONGA, 4, "momonga_skin4", "skins/momonga_skin4.png", "毛球睡袋小桃", 120, {180, 230, 255, 255}, "生命上限 +25｜移速 +5%",             0.00f, 0.05f, 0.00f, 0.00f, 0.00f, 25.0f},
     };
 
     switch (id) {
