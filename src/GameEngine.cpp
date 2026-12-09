@@ -1467,6 +1467,13 @@ void GameEngine::handleEvents() {
                     case SDLK_2: player.setElement(ElementType::WATER); break;
                     case SDLK_3: player.setElement(ElementType::ELECTRIC); break;
                     case SDLK_4: player.setElement(ElementType::ACID); break;
+                    case SDLK_5:
+                    case SDLK_6:
+                    case SDLK_7:
+                    case SDLK_8:
+                        player.triggerEmote(saveManager.getEquippedEmote(static_cast<int>(key - SDLK_5)));
+                        audioManager.playSfx("buy");
+                        break;
                     case SDLK_SPACE:
                     case SDLK_LSHIFT:
                         if (player.tryDash()) {

@@ -104,8 +104,14 @@ void ReactionSystem::processCollisions(std::vector<std::unique_ptr<Projectile>>&
             float hitDist = proj->getRadius() + enemy->getRadius();
             if (Vec2::distSq(proj->getPos(), enemy->getPos()) <= hitDist * hitDist) {
                 currentHitOwner = proj->getOwnerIndex();
+                bool wasCrit = proj->isCrit();
                 proj->kill();
                 Vec2 hitDir = proj->getVel().normalized();
+                if (wasCrit) {
+                    particles.spawnShockwave(enemy->getPos(), 34.0f, {255, 215, 65, 255}, {255, 130, 185, 255}, 0.18f);
+                    particles.spawnBurst(enemy->getPos(), 10, {255, 220, 75, 255}, 90.0f, 230.0f, 0.14f, 0.30f, 3.8f);
+                    particles.spawnFloatingText(enemy->getPos() + Vec2{0.0f, -24.0f}, "暴擊！", {255, 225, 65, 255}, 2, 0.65f);
+                }
                 resolveHit(*enemy, proj->getElement(), proj->getDamage(), hitDir,
                            enemies, particles, damageMult, reactionRadiusMult, extraChainJumps,
                            score, onReaction, onGold);

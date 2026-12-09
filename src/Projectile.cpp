@@ -2,12 +2,13 @@
 #include "Constants.h"
 #include "RenderUtils.h"
 
-Projectile::Projectile(Vec2 startPos, Vec2 dir, ElementType elem, float dmg, float speed, bool isEnemyProj)
-    : GameObject(startPos, isEnemyProj ? 8.0f : Constants::PROJECTILE_RADIUS),
+Projectile::Projectile(Vec2 startPos, Vec2 dir, ElementType elem, float dmg, float speed, bool isEnemyProj, bool isCritShot)
+    : GameObject(startPos, isEnemyProj ? 8.0f : (isCritShot ? Constants::PROJECTILE_RADIUS + 2.5f : Constants::PROJECTILE_RADIUS)),
       element(elem),
       damage(dmg),
       lifetime(isEnemyProj ? 3.2f : Constants::PROJECTILE_LIFETIME),
-      enemyOwned(isEnemyProj) {
+      enemyOwned(isEnemyProj),
+      crit(isCritShot) {
     Vec2 n = dir.normalized();
     if (n.lengthSq() < 1e-4f) {
         n = {1.0f, 0.0f};
@@ -47,9 +48,14 @@ void Projectile::render(SDL_Renderer* renderer) const {
         RenderUtils::drawFilledCircle(renderer, trail[i], r, col, alpha);
     }
 
-    // Outer glow + solid core + bright center
+    // Outer glow + solid core + bright center (with golden-pink ring on Critical Hits!)
+    if (crit) {
+        RenderUtils::drawFilledCircle(renderer, pos, radius + 7.0f, {255, 215, 65, 255}, 90);
+        RenderUtils::drawCircleOutline(renderer, pos, radius + 5.0f, {255, 130, 185, 255}, 235, 16);
+    }
     RenderUtils::drawFilledCircle(renderer, pos, radius + 4.0f, col, 75);
     RenderUtils::drawFilledCircle(renderer, pos, radius, col, 245);
-    SDL_Color centerCol = enemyOwned ? SDL_Color{255, 220, 120, 255} : Constants::COLOR_WHITE;
+    SDL_Color centerCol = enemyOwned ? SDL_Color{255, 220, 120, 255}
+                        : (crit ? SDL_Color{255, 245, 165, 255} : Constants::COLOR_WHITE);
     RenderUtils::drawFilledCircle(renderer, pos, radius * 0.45f, centerCol, 235);
 }

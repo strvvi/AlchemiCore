@@ -241,11 +241,13 @@ bool Player::tryFire(std::vector<std::unique_ptr<Projectile>>& outProjectiles) {
     fireTimer = Constants::PLAYER_BASE_FIRE_COOLDOWN / fireRateMult;
     Vec2 muzzle = pos + aimDir * (radius + 12.0f);
     float dmg = Constants::PROJECTILE_BASE_DAMAGE * damageMult;
+    bool isCrit = false;
     if (critChance > 0.0f) {
         critRngState = critRngState * 1664525u + 1013904223u;
         float roll = static_cast<float>((critRngState >> 8) & 0xFFFFu) / 65536.0f;
         if (roll < critChance) {
             dmg *= 1.75f;
+            isCrit = true;
         }
     }
 
@@ -257,7 +259,8 @@ bool Player::tryFire(std::vector<std::unique_ptr<Projectile>>& outProjectiles) {
         float offset = (static_cast<float>(i) - (static_cast<float>(count - 1) * 0.5f)) * spreadStep;
         float a = baseAngle + offset;
         Vec2 dir{std::cos(a), std::sin(a)};
-        outProjectiles.push_back(std::make_unique<Projectile>(muzzle, dir, currentElement, dmg));
+        outProjectiles.push_back(std::make_unique<Projectile>(muzzle, dir, currentElement, dmg,
+                                                              Constants::PROJECTILE_SPEED, false, isCrit));
     }
     return true;
 }

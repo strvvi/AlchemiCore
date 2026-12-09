@@ -11,7 +11,8 @@ public:
                ElementType elem,
                float dmg,
                float speed = Constants::PROJECTILE_SPEED,
-               bool isEnemyProj = false);
+               bool isEnemyProj = false,
+               bool isCritShot = false);
 
     void update(float dt) override;
     void render(SDL_Renderer* renderer) const override;
@@ -19,6 +20,7 @@ public:
     ElementType getElement() const { return element; }
     float getDamage() const { return damage; }
     bool isEnemyProjectile() const { return enemyOwned; }
+    bool isCrit() const { return crit; }
     int getOwnerIndex() const { return ownerIndex; }
     void setOwnerIndex(int idx) { ownerIndex = idx; }
 
@@ -27,6 +29,7 @@ private:
     float damage;
     float lifetime;
     bool enemyOwned = false;
+    bool crit = false;
     int ownerIndex = 0;
     std::deque<Vec2> trail;
 };
