@@ -15,6 +15,13 @@ struct SkinInfo {
     const char* name = "";          // Display name in Traditional Chinese
     int price = 0;                  // Price in permanent Star Coins (★G)
     SDL_Color badgeColor{255, 215, 75, 255};
+    const char* bonusDesc = "無額外屬性加成";
+    float bonusDamageMult = 0.0f;      // +0.10f = +10% damage
+    float bonusMoveSpeedMult = 0.0f;   // +0.08f = +8% move speed
+    float bonusCooldownRed = 0.0f;     // +0.06f = -6% cooldown
+    float bonusCritChance = 0.0f;      // +0.08f = +8% crit chance
+    float bonusReactionRad = 0.0f;     // +0.10f = +10% reaction radius
+    float bonusMaxHp = 0.0f;           // +20.0f = +20 hero max HP
 };
 
 struct EmoteInfo {
@@ -61,30 +68,30 @@ static constexpr int EMOTE_SLOTS = 4;        // Hotkeys 5 / 6 / 7 / 8
 
 inline const std::vector<SkinInfo>& getSkinsForCharacter(CharacterId id) {
     static const std::vector<SkinInfo> chiikawaSkins = {
-        {CharacterId::CHIIKAWA, 0, "chiikawa",       "char_chiikawa.png",        "經典吉伊",   0,   {255, 140, 175, 255}},
-        {CharacterId::CHIIKAWA, 1, "chiikawa_skin1", "skins/chiikawa_skin1.png", "造型欄位 1", 100, {255, 175, 200, 255}},
-        {CharacterId::CHIIKAWA, 2, "chiikawa_skin2", "skins/chiikawa_skin2.png", "造型欄位 2", 140, {255, 215, 120, 255}},
-        {CharacterId::CHIIKAWA, 3, "chiikawa_skin3", "skins/chiikawa_skin3.png", "造型欄位 3", 180, {150, 220, 255, 255}},
+        {CharacterId::CHIIKAWA, 0, "chiikawa",       "char_chiikawa.png",        "經典吉伊",   0,   {255, 140, 175, 255}, "經典造型（無額外加成）",             0.00f, 0.00f, 0.00f, 0.00f, 0.00f,  0.0f},
+        {CharacterId::CHIIKAWA, 1, "chiikawa_skin1", "skins/chiikawa_skin1.png", "造型欄位 1", 100, {255, 175, 200, 255}, "生命上限 +20",                       0.00f, 0.00f, 0.00f, 0.00f, 0.00f, 20.0f},
+        {CharacterId::CHIIKAWA, 2, "chiikawa_skin2", "skins/chiikawa_skin2.png", "造型欄位 2", 140, {255, 215, 120, 255}, "攻擊力 +6%｜反應範圍 +8%",           0.06f, 0.00f, 0.00f, 0.00f, 0.08f,  0.0f},
+        {CharacterId::CHIIKAWA, 3, "chiikawa_skin3", "skins/chiikawa_skin3.png", "造型欄位 3", 180, {150, 220, 255, 255}, "攻擊力 +8%｜生命上限 +25",           0.08f, 0.00f, 0.00f, 0.00f, 0.00f, 25.0f},
     };
     static const std::vector<SkinInfo> hachiwareSkins = {
-        {CharacterId::HACHIWARE, 0, "hachiware",       "char_hachiware.png",        "經典小八",   0,   {95, 185, 255, 255}},
-        {CharacterId::HACHIWARE, 1, "hachiware_skin1", "skins/hachiware_skin1.png", "造型欄位 1", 100, {130, 210, 255, 255}},
-        {CharacterId::HACHIWARE, 2, "hachiware_skin2", "skins/hachiware_skin2.png", "造型欄位 2", 140, {255, 185, 110, 255}},
-        {CharacterId::HACHIWARE, 3, "hachiware_skin3", "skins/hachiware_skin3.png", "造型欄位 3", 180, {180, 155, 255, 255}},
+        {CharacterId::HACHIWARE, 0, "hachiware",       "char_hachiware.png",        "經典小八",   0,   {95, 185, 255, 255},  "經典造型（無額外加成）",             0.00f, 0.00f, 0.00f, 0.00f, 0.00f,  0.0f},
+        {CharacterId::HACHIWARE, 1, "hachiware_skin1", "skins/hachiware_skin1.png", "造型欄位 1", 100, {130, 210, 255, 255}, "反應範圍 +10%",                      0.00f, 0.00f, 0.00f, 0.00f, 0.10f,  0.0f},
+        {CharacterId::HACHIWARE, 2, "hachiware_skin2", "skins/hachiware_skin2.png", "造型欄位 2", 140, {255, 185, 110, 255}, "攻擊力 +6%｜冷卻 -6%",               0.06f, 0.00f, 0.06f, 0.00f, 0.00f,  0.0f},
+        {CharacterId::HACHIWARE, 3, "hachiware_skin3", "skins/hachiware_skin3.png", "造型欄位 3", 180, {180, 155, 255, 255}, "攻擊力 +8%｜暴擊 +6%｜範圍 +8%",     0.08f, 0.00f, 0.00f, 0.06f, 0.08f,  0.0f},
     };
     static const std::vector<SkinInfo> usagiSkins = {
-        {CharacterId::USAGI, 0, "usagi",       "char_usagi.png",        "經典烏薩奇", 0,   {255, 205, 55, 255}},
-        {CharacterId::USAGI, 1, "usagi_skin1", "skins/usagi_skin1.png", "藍帽披風",   100, {145, 195, 255, 255}},
-        {CharacterId::USAGI, 2, "usagi_skin2", "skins/usagi_skin2.png", "垂耳烏薩奇", 120, {255, 225, 145, 255}},
-        {CharacterId::USAGI, 3, "usagi_skin3", "skins/usagi_skin3.png", "聖誕烏薩奇", 150, {255, 95, 95, 255}},
-        {CharacterId::USAGI, 4, "usagi_skin4", "skins/usagi_skin4.png", "大蔥烏薩奇", 180, {110, 235, 130, 255}},
-        {CharacterId::USAGI, 5, "usagi_skin5", "skins/usagi_skin5.png", "魔法烏薩奇", 220, {255, 200, 75, 255}},
+        {CharacterId::USAGI, 0, "usagi",       "char_usagi.png",        "經典烏薩奇", 0,   {255, 205, 55, 255},  "經典造型（無額外加成）",             0.00f, 0.00f, 0.00f, 0.00f, 0.00f,  0.0f},
+        {CharacterId::USAGI, 1, "usagi_skin1", "skins/usagi_skin1.png", "藍帽披風",   100, {145, 195, 255, 255}, "冷卻縮減 -6%",                       0.00f, 0.00f, 0.06f, 0.00f, 0.00f,  0.0f},
+        {CharacterId::USAGI, 2, "usagi_skin2", "skins/usagi_skin2.png", "垂耳烏薩奇", 120, {255, 225, 145, 255}, "移動速度 +8%",                       0.00f, 0.08f, 0.00f, 0.00f, 0.00f,  0.0f},
+        {CharacterId::USAGI, 3, "usagi_skin3", "skins/usagi_skin3.png", "聖誕烏薩奇", 150, {255, 95, 95, 255},   "攻擊力 +5%｜生命上限 +20",           0.05f, 0.00f, 0.00f, 0.00f, 0.00f, 20.0f},
+        {CharacterId::USAGI, 4, "usagi_skin4", "skins/usagi_skin4.png", "大蔥烏薩奇", 180, {110, 235, 130, 255}, "攻擊力 +10%",                        0.10f, 0.00f, 0.00f, 0.00f, 0.00f,  0.0f},
+        {CharacterId::USAGI, 5, "usagi_skin5", "skins/usagi_skin5.png", "魔法烏薩奇", 220, {255, 200, 75, 255},  "攻擊 +8%｜暴擊 +8%｜範圍 +10%",      0.08f, 0.00f, 0.00f, 0.08f, 0.10f,  0.0f},
     };
     static const std::vector<SkinInfo> momongaSkins = {
-        {CharacterId::MOMONGA, 0, "momonga",       "char_momonga.png",        "經典小桃",   0,   {155, 225, 255, 255}},
-        {CharacterId::MOMONGA, 1, "momonga_skin1", "skins/momonga_skin1.png", "造型欄位 1", 100, {255, 165, 210, 255}},
-        {CharacterId::MOMONGA, 2, "momonga_skin2", "skins/momonga_skin2.png", "造型欄位 2", 140, {180, 240, 255, 255}},
-        {CharacterId::MOMONGA, 3, "momonga_skin3", "skins/momonga_skin3.png", "造型欄位 3", 180, {255, 215, 115, 255}},
+        {CharacterId::MOMONGA, 0, "momonga",       "char_momonga.png",        "經典小桃",   0,   {155, 225, 255, 255}, "經典造型（無額外加成）",             0.00f, 0.00f, 0.00f, 0.00f, 0.00f,  0.0f},
+        {CharacterId::MOMONGA, 1, "momonga_skin1", "skins/momonga_skin1.png", "造型欄位 1", 100, {255, 165, 210, 255}, "冷卻縮減 -6%",                       0.00f, 0.00f, 0.06f, 0.00f, 0.00f,  0.0f},
+        {CharacterId::MOMONGA, 2, "momonga_skin2", "skins/momonga_skin2.png", "造型欄位 2", 140, {180, 240, 255, 255}, "移動速度 +8%｜攻擊 +5%",             0.05f, 0.08f, 0.00f, 0.00f, 0.00f,  0.0f},
+        {CharacterId::MOMONGA, 3, "momonga_skin3", "skins/momonga_skin3.png", "造型欄位 3", 180, {255, 215, 115, 255}, "攻擊 +8%｜暴擊 +6%｜冷卻 -6%",       0.08f, 0.00f, 0.06f, 0.06f, 0.00f,  0.0f},
     };
 
     switch (id) {

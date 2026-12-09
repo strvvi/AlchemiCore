@@ -26,7 +26,7 @@ public:
     void renderWithSprite(SDL_Renderer* renderer, const TextureManager& textures, Vec2 aimTarget) const;
 
     void setCharacter(CharacterId id);
-    void setSkin(int id) { skinId = id; }
+    void setSkin(int id);
     int getSkinId() const { return skinId; }
     std::string getSkinSpriteKey() const { return Cosmetics::getSkinSpriteKey(profile.id, skinId); }
 

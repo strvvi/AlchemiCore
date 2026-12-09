@@ -19,7 +19,27 @@ Player::Player()
 
 void Player::setCharacter(CharacterId id) {
     profile = getCharacterProfile(id);
+    skinId = 0;
     reset();
+}
+
+void Player::setSkin(int id) {
+    if (id == skinId) return;
+    const SkinInfo& oldSk = Cosmetics::getSkinInfo(profile.id, skinId);
+    const SkinInfo& newSk = Cosmetics::getSkinInfo(profile.id, id);
+
+    // Swap skin stat perks cleanly (works whether called before or after reset!)
+    damageMult = std::max(0.5f, damageMult - oldSk.bonusDamageMult + newSk.bonusDamageMult);
+    moveSpeedMult = std::max(0.5f, moveSpeedMult - oldSk.bonusMoveSpeedMult + newSk.bonusMoveSpeedMult);
+    reactionRadiusMult = std::max(0.5f, reactionRadiusMult - oldSk.bonusReactionRad + newSk.bonusReactionRad);
+    critChance = std::clamp(critChance - oldSk.bonusCritChance + newSk.bonusCritChance, 0.0f, 0.95f);
+    cooldownMult = std::clamp(cooldownMult + oldSk.bonusCooldownRed - newSk.bonusCooldownRed, 0.25f, 1.5f);
+    float hpDiff = newSk.bonusMaxHp - oldSk.bonusMaxHp;
+    maxHp = std::max(50.0f, maxHp + hpDiff);
+    if (hpDiff > 0.0f) hp = std::min(maxHp, hp + hpDiff);
+    else hp = std::min(hp, maxHp);
+
+    skinId = id;
 }
 
 void Player::update(float dt) {
@@ -358,7 +378,8 @@ void Player::reset() {
     dashDir = {0.0f, -1.0f};
     currentElement = ElementType::FIRE;
 
-    maxHp = 100.0f;
+    const SkinInfo& sk = Cosmetics::getSkinInfo(profile.id, skinId);
+    maxHp = 100.0f + sk.bonusMaxHp;
     hp = maxHp;
     invulnTimer = 0.0f;
     speedBoostTimer = 0.0f;
@@ -372,11 +393,11 @@ void Player::reset() {
     skillCooldownTimer = 0.0f;
 
     fireRateMult = profile.fireRateMult;
-    moveSpeedMult = profile.moveSpeedMult;
-    reactionRadiusMult = profile.reactionRadiusMult;
-    damageMult = profile.damageMult;
-    critChance = 0.0f;
-    cooldownMult = profile.cooldownMult;
+    moveSpeedMult = profile.moveSpeedMult + sk.bonusMoveSpeedMult;
+    reactionRadiusMult = profile.reactionRadiusMult + sk.bonusReactionRad;
+    damageMult = profile.damageMult + sk.bonusDamageMult;
+    critChance = sk.bonusCritChance;
+    cooldownMult = std::max(0.25f, profile.cooldownMult - sk.bonusCooldownRed);
     extraChainJumps = profile.extraChainJumps;
     multishotLevel = 0;
     alive = true;

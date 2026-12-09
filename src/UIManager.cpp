@@ -2140,9 +2140,11 @@ void UIManager::renderCosmeticShop(SDL_Renderer* renderer,
                 drawText(renderer, "待補圖槽位", cx, card.y + 106, Constants::COLOR_TEXT_DIM, 1, true);
             }
 
-            drawText(renderer, sk.name, cx, card.y + 130, Constants::COLOR_WHITE, 2, true);
+            drawText(renderer, sk.name, cx, card.y + 118, Constants::COLOR_WHITE, 2, true);
+            drawText(renderer, sk.bonusDesc, cx, card.y + 144,
+                     sk.skinId > 0 ? Constants::COLOR_ACID : Constants::COLOR_TEXT_DIM, 1, true);
 
-            SDL_Rect actBtn{card.x + 36, card.y + 164, card.w - 72, 30};
+            SDL_Rect actBtn{card.x + 36, card.y + 168, card.w - 72, 28};
             if (equipped) {
                 drawButton(renderer, actBtn, "★ 使用中", Constants::COLOR_ACID, false, 1);
             } else if (owned) {
