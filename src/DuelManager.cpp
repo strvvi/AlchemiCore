@@ -693,15 +693,17 @@ void DuelManager::handleKeyDown(SDL_Keycode key, AudioManager& audio) {
 
     if (p1.shopOpen) {
         std::string msg;
-        if (key >= SDLK_1 && key <= SDLK_9) {
-            p1.shopCursor = static_cast<int>(key - SDLK_1);
+        int slotKey = (key >= SDLK_1 && key <= SDLK_9) ? static_cast<int>(key - SDLK_1)
+                    : (key == SDLK_0 ? 9 : (key == SDLK_MINUS ? 10 : -1));
+        if (slotKey >= 0) {
+            p1.shopCursor = slotKey;
             executeShopCursorAction(p1, audio);
         } else if (key == SDLK_x) {
             audio.playSfx(p1.shop.sellClutchGear(msg) ? "coin" : "hit");
             p1.shopMsg = msg;
         } else if (key == SDLK_c) {
             p1.shopSellMode = !p1.shopSellMode;
-            p1.shopMsg = p1.shopSellMode ? "賣裝模式：按1~5賣舊裝" : "購買模式";
+            p1.shopMsg = p1.shopSellMode ? "賣裝模式：按1~7賣舊裝" : "購買模式";
         }
     }
 
@@ -1174,8 +1176,10 @@ void DuelManager::handleHostKeyDown(SDL_Keycode key, AudioManager& audio) {
     }
     if (p1.shopOpen) {
         std::string msg;
-        if (key >= SDLK_1 && key <= SDLK_9) {
-            p1.shopCursor = static_cast<int>(key - SDLK_1);
+        int slotKey = (key >= SDLK_1 && key <= SDLK_9) ? static_cast<int>(key - SDLK_1)
+                    : (key == SDLK_0 ? 9 : (key == SDLK_MINUS ? 10 : -1));
+        if (slotKey >= 0) {
+            p1.shopCursor = slotKey;
             executeShopCursorAction(p1, audio);
             return;
         } else if (key == SDLK_x) {
@@ -1184,7 +1188,7 @@ void DuelManager::handleHostKeyDown(SDL_Keycode key, AudioManager& audio) {
             return;
         } else if (key == SDLK_c || key == SDLK_s) {
             p1.shopSellMode = !p1.shopSellMode;
-            p1.shopMsg = p1.shopSellMode ? "賣裝模式：按1~5賣舊裝" : "購買模式";
+            p1.shopMsg = p1.shopSellMode ? "賣裝模式：按1~7賣舊裝" : "購買模式";
             return;
         }
     }
@@ -1554,8 +1558,8 @@ void DuelManager::renderFighterSideShop(SDL_Renderer* renderer,
     ui.drawPublicPanel(renderer, panel, f.shopSellMode ? Constants::COLOR_DANGER : teamCol, false, 188);
 
     std::string hdr = isNetworkMatch()
-        ? (isLeft ? "藍方商店 (點選或1~9/X賣)" : "紅方商店 (點選或1~9/X賣)")
-        : (isLeft ? "P1 商店 (1~9買/X賣)" : "P2 商店 ([]選/O買/Del賣)");
+        ? (isLeft ? "藍方商店 (點選或1~0,-/X賣)" : "紅方商店 (點選或1~0,-/X賣)")
+        : (isLeft ? "P1 商店 (1~0,-買/X賣)" : "P2 商店 ([]選/O買/Del賣)");
     ui.drawPublicText(renderer, hdr, baseX + 10, 90, teamCol, 1, false);
 
     const auto& stdItems = f.shop.getItems();

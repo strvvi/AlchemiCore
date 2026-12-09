@@ -365,8 +365,10 @@ void CoopManager::handleHostKeyDown(SDL_Keycode key, AudioManager& audio) {
 
     if (p1.shopOpen) {
         std::string msg;
-        if (key >= SDLK_1 && key <= SDLK_9) {
-            p1.shopCursor = static_cast<int>(key - SDLK_1);
+        int slotKey = (key >= SDLK_1 && key <= SDLK_9) ? static_cast<int>(key - SDLK_1)
+                    : (key == SDLK_0 ? 9 : (key == SDLK_MINUS ? 10 : -1));
+        if (slotKey >= 0) {
+            p1.shopCursor = slotKey;
             executeShopSlotAction(p1, audio);
             return;
         } else if (key == SDLK_x) {
@@ -376,7 +378,7 @@ void CoopManager::handleHostKeyDown(SDL_Keycode key, AudioManager& audio) {
             return;
         } else if (key == SDLK_c || key == SDLK_s) {
             p1.shopSellMode = !p1.shopSellMode;
-            p1.shopMsg = p1.shopSellMode ? "賣裝模式：按1~5賣舊裝" : "購買模式";
+            p1.shopMsg = p1.shopSellMode ? "賣裝模式：按1~7賣舊裝" : "購買模式";
             return;
         }
     }
@@ -1211,7 +1213,7 @@ void CoopManager::renderSideShop(SDL_Renderer* renderer, const CoopFighterState&
 
     SDL_Rect panel{baseX, 114, 242, 412};
     ui.drawPublicPanel(renderer, panel, f.shopSellMode ? Constants::COLOR_DANGER : teamCol, false, 198);
-    ui.drawPublicText(renderer, isLeft ? "P1 商店 (點選或1~9/X賣)" : "P2 商店 (點選或1~9/X賣)", baseX + 10, 122, teamCol, 1, false);
+    ui.drawPublicText(renderer, isLeft ? "P1 商店 (點選或1~0,-/X賣)" : "P2 商店 (點選或1~0,-/X賣)", baseX + 10, 122, teamCol, 1, false);
 
     const auto& stdItems = f.shop.getItems();
     const auto& clItems = f.shop.getClutchItems();

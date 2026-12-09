@@ -1907,7 +1907,7 @@ void UIManager::renderDuelSelectScreen(SDL_Renderer* renderer,
         drawText(renderer, "【P1 操控按鍵（左手區）】", p1Box.x + 24, 376, Constants::COLOR_REACTOR, 1, false);
         drawText(renderer, "移動：W A S D   ｜   智慧瞄準射擊：空白鍵 (或 G)", p1Box.x + 24, 404, Constants::COLOR_WHITE, 1, false);
         drawText(renderer, "切換元素：Q     ｜   角色大招：E   ｜   衝刺：左 Shift", p1Box.x + 24, 432, Constants::COLOR_WHITE, 1, false);
-        drawText(renderer, "凝時屏障：F     ｜   開關商店：Tab（數字 1~9 買 / X 秒賣保命裝）", p1Box.x + 24, 460, Constants::COLOR_ELECTRIC, 1, false);
+        drawText(renderer, "凝時屏障：F     ｜   開關商店：Tab（數字 1~0、- 買 / X 秒賣保命裝）", p1Box.x + 24, 460, Constants::COLOR_ELECTRIC, 1, false);
 
         drawText(renderer, p2IsAi ? "【電腦 AI 自動操控：會推兵、接元素反應、開大招與買保命裝！】" : "【P2 操控按鍵（右手區）】",
                  p2Box.x + 24, 376, {255, 130, 155, 255}, 1, false);

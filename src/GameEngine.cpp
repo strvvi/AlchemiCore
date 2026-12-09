@@ -1319,13 +1319,13 @@ void GameEngine::handleEvents() {
                     if (key == SDLK_b || key == SDLK_TAB) {
                         coopManager.toggleClientShop();
                     } else if (coopManager.isClientShopOpen()) {
-                        if (key >= SDLK_1 && key <= SDLK_6) {
+                        if (key >= SDLK_1 && key <= SDLK_8) {
                             clientQueuedInput.shopAction = static_cast<uint8_t>(
                                 coopManager.isClientShopSellMode() ? NetShopAction::SELL_STD : NetShopAction::BUY_STD);
                             clientQueuedInput.shopSlot = static_cast<uint8_t>(key - SDLK_1);
-                        } else if (key >= SDLK_7 && key <= SDLK_9) {
+                        } else if (key == SDLK_9 || key == SDLK_0 || key == SDLK_MINUS) {
                             clientQueuedInput.shopAction = static_cast<uint8_t>(NetShopAction::BUY_CLUTCH);
-                            clientQueuedInput.shopSlot = static_cast<uint8_t>(key - SDLK_7);
+                            clientQueuedInput.shopSlot = static_cast<uint8_t>(key == SDLK_9 ? 0 : (key == SDLK_0 ? 1 : 2));
                         } else if (key == SDLK_x) {
                             clientQueuedInput.shopAction = static_cast<uint8_t>(NetShopAction::SELL_CLUTCH);
                         } else if (key == SDLK_c || key == SDLK_s) {
@@ -1388,13 +1388,13 @@ void GameEngine::handleEvents() {
                     if (key == SDLK_b || key == SDLK_TAB) {
                         duelManager.toggleClientShop();
                     } else if (duelManager.isClientShopOpen()) {
-                        if (key >= SDLK_1 && key <= SDLK_6) {
+                        if (key >= SDLK_1 && key <= SDLK_8) {
                             clientQueuedInput.shopAction = static_cast<uint8_t>(
                                 duelManager.isClientShopSellMode() ? NetShopAction::SELL_STD : NetShopAction::BUY_STD);
                             clientQueuedInput.shopSlot = static_cast<uint8_t>(key - SDLK_1);
-                        } else if (key >= SDLK_7 && key <= SDLK_9) {
+                        } else if (key == SDLK_9 || key == SDLK_0 || key == SDLK_MINUS) {
                             clientQueuedInput.shopAction = static_cast<uint8_t>(NetShopAction::BUY_CLUTCH);
-                            clientQueuedInput.shopSlot = static_cast<uint8_t>(key - SDLK_7);
+                            clientQueuedInput.shopSlot = static_cast<uint8_t>(key == SDLK_9 ? 0 : (key == SDLK_0 ? 1 : 2));
                         } else if (key == SDLK_x) {
                             clientQueuedInput.shopAction = static_cast<uint8_t>(NetShopAction::SELL_CLUTCH);
                         } else if (key == SDLK_c || key == SDLK_s) {
