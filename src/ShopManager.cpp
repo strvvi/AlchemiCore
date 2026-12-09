@@ -7,7 +7,7 @@ ShopManager::ShopManager() {
     reset();
 }
 
-void ShopManager::reset() {
+void ShopManager::reset(int chapterNum) {
     gold = 0;
     totalPurchases = 0;
     equippedClutch = ClutchGearId::NONE;
@@ -18,9 +18,9 @@ void ShopManager::reset() {
             EquipmentId::ATTACK_SPEED,
             "攻速護腕",
             "射擊攻速 +18%",
-            "縮短單點射擊間隔",
+            "縮短射擊間隔、火力更密集",
             Constants::COLOR_ELECTRIC,
-            65, 45, 0, 6
+            65, 45, 0, 5
         },
         {
             EquipmentId::POWER_BADGE,
@@ -28,21 +28,21 @@ void ShopManager::reset() {
             "所有傷害 +20%",
             "提升普攻、技能與反應傷害",
             Constants::COLOR_FIRE,
-            75, 50, 0, 6
+            75, 50, 0, 5
         },
         {
             EquipmentId::COOLDOWN_WATCH,
             "冷卻懷錶",
             "衝刺與右鍵技冷卻 -18%",
-            "更頻繁閃避危險紅圈",
+            "更頻繁施放大招與衝刺閃避",
             Constants::COLOR_REACTOR,
-            70, 50, 0, 5
+            70, 50, 0, 4
         },
         {
             EquipmentId::MULTISHOT,
             "多重彈匣",
             "每次射擊 +1 顆元素彈",
-            "扇形多重火力壓制",
+            "扇形多重彈幕火力壓制",
             {210, 130, 255, 255},
             150, 110, 0, 3
         },
@@ -52,7 +52,23 @@ void ShopManager::reset() {
             "元素反應範圍 +20%",
             "感電連鎖額外 +1 跳",
             Constants::COLOR_WATER,
-            80, 50, 0, 5
+            80, 50, 0, 4
+        },
+        {
+            EquipmentId::MOVE_BOOTS,
+            "疾風長靴",
+            "移動速度 +14%",
+            "衝刺冷卻 -8%，走位更靈活",
+            {110, 235, 195, 255},
+            60, 40, 0, 4
+        },
+        {
+            EquipmentId::CRIT_LENS,
+            "爆擊透鏡",
+            "暴擊機率 +15%",
+            "暴擊造成 1.75 倍爆發傷害",
+            {255, 130, 185, 255},
+            85, 55, 0, 4
         },
         {
             EquipmentId::CORE_REPAIR,
@@ -63,6 +79,8 @@ void ShopManager::reset() {
             55, 30, 0, 6
         }
     };
+
+    setChapterCapScaling(chapterNum);
 
     clutchItems = {
         {
@@ -87,6 +105,26 @@ void ShopManager::reset() {
             115, 30.0f
         }
     };
+}
+
+void ShopManager::setChapterCapScaling(int chapterNum) {
+    scalingChapter = std::clamp(chapterNum, 1, 10);
+    int bonus = scalingChapter - 1; // Ch.1 = 0, Ch.10 = 9
+
+    for (auto& item : items) {
+        switch (item.id) {
+            case EquipmentId::ATTACK_SPEED:     item.maxLevel = 5 + bonus / 2; break; // 5..9
+            case EquipmentId::POWER_BADGE:      item.maxLevel = 5 + bonus / 2; break; // 5..9
+            case EquipmentId::COOLDOWN_WATCH:   item.maxLevel = 4 + bonus / 3; break; // 4..7
+            case EquipmentId::MULTISHOT:        item.maxLevel = 3 + bonus / 3; break; // 3..6
+            case EquipmentId::REACTION_CRYSTAL: item.maxLevel = 4 + bonus / 2; break; // 4..8
+            case EquipmentId::MOVE_BOOTS:       item.maxLevel = 4 + bonus / 3; break; // 4..7
+            case EquipmentId::CRIT_LENS:        item.maxLevel = 4 + bonus / 3; break; // 4..7
+            case EquipmentId::CORE_REPAIR:      item.maxLevel = 6 + bonus / 2; break; // 6..10
+            case EquipmentId::COUNT:
+            default: break;
+        }
+    }
 }
 
 void ShopManager::updateCooldowns(float dt) {

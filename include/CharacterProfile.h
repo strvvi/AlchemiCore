@@ -67,7 +67,7 @@ inline CharacterProfile getCharacterProfile(CharacterId id) {
                 "黃色討伐棒",
                 "傷害 +20%｜攻速 +20%",
                 "右鍵技能 [右鍵/E]",
-                "朝游標方向瞬移並電擊路徑敵人",
+                "釋放超大範圍金色雷電轟擊並附加雷元素",
                 {255, 205, 55, 255},
                 Constants::COLOR_FIRE,
                 1.20f, 1.10f, 1.20f, 1.05f, 0.0f, 1, 1.00f, 6.0f,

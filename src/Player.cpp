@@ -241,6 +241,13 @@ bool Player::tryFire(std::vector<std::unique_ptr<Projectile>>& outProjectiles) {
     fireTimer = Constants::PLAYER_BASE_FIRE_COOLDOWN / fireRateMult;
     Vec2 muzzle = pos + aimDir * (radius + 12.0f);
     float dmg = Constants::PROJECTILE_BASE_DAMAGE * damageMult;
+    if (critChance > 0.0f) {
+        critRngState = critRngState * 1664525u + 1013904223u;
+        float roll = static_cast<float>((critRngState >> 8) & 0xFFFFu) / 65536.0f;
+        if (roll < critChance) {
+            dmg *= 1.75f;
+        }
+    }
 
     int count = 1 + multishotLevel;
     float baseAngle = std::atan2(aimDir.y, aimDir.x);
@@ -297,9 +304,11 @@ void Player::applyEquipment(EquipmentId id) {
     switch (id) {
         case EquipmentId::ATTACK_SPEED:     fireRateMult *= 1.18f; break;
         case EquipmentId::POWER_BADGE:      damageMult *= 1.20f; break;
-        case EquipmentId::COOLDOWN_WATCH:   cooldownMult = std::max(0.30f, cooldownMult * 0.82f); break;
-        case EquipmentId::MULTISHOT:        multishotLevel = std::min(multishotLevel + 1, 3); break;
+        case EquipmentId::COOLDOWN_WATCH:   cooldownMult = std::max(0.25f, cooldownMult * 0.82f); break;
+        case EquipmentId::MULTISHOT:        multishotLevel = std::min(multishotLevel + 1, 6); break;
         case EquipmentId::REACTION_CRYSTAL: reactionRadiusMult *= 1.20f; extraChainJumps += 1; break;
+        case EquipmentId::MOVE_BOOTS:       moveSpeedMult *= 1.14f; cooldownMult = std::max(0.25f, cooldownMult * 0.92f); break;
+        case EquipmentId::CRIT_LENS:        critChance = std::min(0.95f, critChance + 0.15f); break;
         case EquipmentId::CORE_REPAIR:      maxHp += 20.0f; heal(35.0f); break;
         case EquipmentId::COUNT:
         default: break;
@@ -323,6 +332,13 @@ void Player::removeEquipment(EquipmentId id) {
         case EquipmentId::REACTION_CRYSTAL:
             reactionRadiusMult = std::max(profile.reactionRadiusMult, reactionRadiusMult / 1.20f);
             extraChainJumps = std::max(profile.extraChainJumps, extraChainJumps - 1);
+            break;
+        case EquipmentId::MOVE_BOOTS:
+            moveSpeedMult = std::max(profile.moveSpeedMult, moveSpeedMult / 1.14f);
+            cooldownMult = std::min(profile.cooldownMult, cooldownMult / 0.92f);
+            break;
+        case EquipmentId::CRIT_LENS:
+            critChance = std::max(0.0f, critChance - 0.15f);
             break;
         case EquipmentId::CORE_REPAIR:
         case EquipmentId::COUNT:
@@ -356,6 +372,7 @@ void Player::reset() {
     moveSpeedMult = profile.moveSpeedMult;
     reactionRadiusMult = profile.reactionRadiusMult;
     damageMult = profile.damageMult;
+    critChance = 0.0f;
     cooldownMult = profile.cooldownMult;
     extraChainJumps = profile.extraChainJumps;
     multishotLevel = 0;

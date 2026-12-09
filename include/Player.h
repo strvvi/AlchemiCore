@@ -99,6 +99,7 @@ public:
     float getMoveSpeedMult() const { return moveSpeedMult; }
     float getReactionRadiusMult() const { return reactionRadiusMult; }
     float getDamageMult() const { return damageMult; }
+    float getCritChance() const { return critChance; }
     float getCooldownMult() const { return cooldownMult; }
     int getExtraChainJumps() const { return extraChainJumps; }
     int getProjectileCount() const { return 1 + multishotLevel; }
@@ -134,7 +135,9 @@ private:
     float moveSpeedMult = 1.0f;
     float reactionRadiusMult = 1.0f;
     float damageMult = 1.0f;
+    float critChance = 0.0f;
     float cooldownMult = 1.0f;
+    uint32_t critRngState = 0x13579BDFu;
     int extraChainJumps = 0;
     int multishotLevel = 0;
 };

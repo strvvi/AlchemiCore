@@ -214,16 +214,21 @@ void CoopManager::triggerPlayerSkill(CoopFighterState& f, AudioManager& audio) {
             }
         }
     } else if (prof.id == CharacterId::USAGI) {
-        Vec2 oldPos = pPos;
-        f.hero.teleportClamped(oldPos + f.hero.getAimDir() * 210.0f);
-        Vec2 newPos = f.hero.getPos();
-        particles.spawnLaserBeam(oldPos, newPos, Constants::COLOR_ELECTRIC, 0.30f);
-        particles.spawnShockwave(newPos, 140.0f, Constants::COLOR_ELECTRIC, Constants::COLOR_FIRE, 0.35f);
+        float usagiRad = 230.0f * f.hero.getReactionRadiusMult();
+        particles.spawnShockwave(pPos, usagiRad, Constants::COLOR_ELECTRIC, Constants::COLOR_FIRE, 0.42f);
+        recordNetEffect(1, ElementType::ELECTRIC, pPos.x, pPos.y, usagiRad, 0.0f);
+        for (int k = 0; k < 6; ++k) {
+            float a = static_cast<float>(k) * (6.2831853f / 6.0f);
+            particles.spawnLightning(pPos, {pPos.x + std::cos(a) * usagiRad * 0.9f, pPos.y + std::sin(a) * usagiRad * 0.9f},
+                                     Constants::COLOR_ELECTRIC, 0.28f);
+        }
+        particles.spawnFloatingText(pPos + Vec2{0.0f, -28.0f}, "呀哈！天雷轟擊！", Constants::COLOR_ELECTRIC, 2, 1.0f);
         for (auto& e : enemies) {
             if (!e || !e->isAlive()) continue;
-            if (Vec2::distSq(newPos, e->getPos()) <= 145.0f * 145.0f) {
+            float rSum = usagiRad + e->getRadius();
+            if (Vec2::distSq(pPos, e->getPos()) <= rSum * rSum) {
                 e->applyElement(ElementType::ELECTRIC);
-                if (e->takeDamage(dmg * 1.2f, true)) {
+                if (e->takeDamage(dmg * 1.45f, true)) {
                     score += e->getScoreValue() * 2;
                     awardSplitKillGold(static_cast<int>(std::round(e->getGoldValue() * 1.3f)), f.index, e->getPos(), audio);
                 }
@@ -316,14 +321,14 @@ void CoopManager::applySharedReactorHit(float dmg, AudioManager& audio) {
 
 void CoopManager::executeShopSlotAction(CoopFighterState& f, AudioManager& audio) {
     std::string msg;
-    if (f.shopCursor < 6) {
+    if (f.shopCursor < 8) {
         bool ok = f.shopSellMode
             ? f.shop.trySellStandard(f.shopCursor, f.hero, msg)
             : f.shop.tryPurchase(f.shopCursor, f.hero, reactor, msg);
         audio.playSfx(ok ? (f.shopSellMode ? "coin" : "buy") : "hit");
         if (ok) recordNetSfx(f.shopSellMode ? NET_SFX_COIN : NET_SFX_BUY);
     } else {
-        bool ok = f.shop.tryBuyClutchGear(f.shopCursor - 6, msg);
+        bool ok = f.shop.tryBuyClutchGear(f.shopCursor - 8, msg);
         audio.playSfx(ok ? "buy" : "hit");
         if (ok) recordNetSfx(NET_SFX_BUY);
     }
@@ -416,8 +421,8 @@ void CoopManager::handleHostMouseDown(int button, Vec2 mousePos, AudioManager& a
             const int baseX = 12;
             SDL_Rect panel{baseX, 114, 242, 412};
             if (pointInBox(mousePos, panel)) {
-                for (int i = 0; i < 9; ++i) {
-                    SDL_Rect row{baseX + 10, 150 + i * 34, 222, 30};
+                for (int i = 0; i < 11; ++i) {
+                    SDL_Rect row{baseX + 10, 146 + i * 28, 222, 26};
                     if (pointInBox(mousePos, row)) {
                         p1.shopCursor = i;
                         executeShopSlotAction(p1, audio);
@@ -490,17 +495,17 @@ void CoopManager::applyRemoteP2Input(const NetInputPacket& in, AudioManager& aud
     auto shopAct = static_cast<NetShopAction>(in.shopAction);
     if (shopAct != NetShopAction::NONE) {
         std::string msg;
-        if (shopAct == NetShopAction::BUY_STD && in.shopSlot < 6) {
+        if (shopAct == NetShopAction::BUY_STD && in.shopSlot < 8) {
             p2.shopCursor = in.shopSlot;
             p2.shopSellMode = false;
             executeShopSlotAction(p2, audio);
-        } else if (shopAct == NetShopAction::SELL_STD && in.shopSlot < 6) {
+        } else if (shopAct == NetShopAction::SELL_STD && in.shopSlot < 8) {
             p2.shopCursor = in.shopSlot;
             p2.shopSellMode = true;
             executeShopSlotAction(p2, audio);
             p2.shopSellMode = false;
         } else if (shopAct == NetShopAction::BUY_CLUTCH && in.shopSlot < 3) {
-            p2.shopCursor = 6 + in.shopSlot;
+            p2.shopCursor = 8 + in.shopSlot;
             executeShopSlotAction(p2, audio);
         } else if (shopAct == NetShopAction::SELL_CLUTCH) {
             if (p2.shop.sellClutchGear(msg)) recordNetSfx(NET_SFX_COIN);
@@ -949,7 +954,7 @@ void CoopManager::buildSnapshot(NetCoopSnapshot& out) {
         dst.gold = f.shop.getGold();
         dst.kills = static_cast<int16_t>(f.kills);
         const auto& items = f.shop.getItems();
-        for (size_t i = 0; i < items.size() && i < 6; ++i) {
+        for (size_t i = 0; i < items.size() && i < 8; ++i) {
             dst.itemLevels[i] = static_cast<uint8_t>(items[i].level);
         }
         dst.clutchGearId = static_cast<uint8_t>(f.shop.getEquippedClutchGear());
@@ -1024,16 +1029,16 @@ bool CoopManager::handleClientShopClick(Vec2 mousePos, NetShopAction& outAct, ui
     SDL_Rect panel{baseX, 114, 242, 412};
     if (!pointInBox(mousePos, panel)) return false;
 
-    for (int i = 0; i < 9; ++i) {
-        SDL_Rect row{baseX + 10, 150 + i * 34, 222, 30};
+    for (int i = 0; i < 11; ++i) {
+        SDL_Rect row{baseX + 10, 146 + i * 28, 222, 26};
         if (pointInBox(mousePos, row)) {
             p2.shopCursor = i;
-            if (i < 6) {
+            if (i < 8) {
                 outAct = p2.shopSellMode ? NetShopAction::SELL_STD : NetShopAction::BUY_STD;
                 outSlot = static_cast<uint8_t>(i);
             } else {
                 outAct = NetShopAction::BUY_CLUTCH;
-                outSlot = static_cast<uint8_t>(i - 6);
+                outSlot = static_cast<uint8_t>(i - 8);
             }
             return true;
         }
@@ -1210,29 +1215,29 @@ void CoopManager::renderSideShop(SDL_Renderer* renderer, const CoopFighterState&
 
     const auto& stdItems = f.shop.getItems();
     const auto& clItems = f.shop.getClutchItems();
-    for (int i = 0; i < 9; ++i) {
-        SDL_Rect row{baseX + 10, 150 + i * 34, 222, 30};
+    for (int i = 0; i < 11; ++i) {
+        SDL_Rect row{baseX + 10, 146 + i * 28, 222, 26};
         bool sel = (f.shopCursor == i);
         ui.drawPublicPanel(renderer, row, sel ? Constants::COLOR_ELECTRIC : Constants::COLOR_TEXT_DIM, sel, 210);
-        if (i < 6) {
+        if (i < 8) {
             const auto& it = stdItems[static_cast<size_t>(i)];
             std::ostringstream l, r;
             l << "[" << (i + 1) << "] " << it.name << " Lv" << it.level;
             if (f.shopSellMode) r << (f.shop.canSellStandard(i) ? ("+" + std::to_string(f.shop.getStandardSellRefund(i)) + "G") : "-");
             else r << (it.isMaxed() ? "滿" : (std::to_string(it.getCurrentCost()) + "G"));
-            ui.drawPublicText(renderer, l.str(), row.x + 6, row.y + 5, Constants::COLOR_WHITE, 1, false);
-            ui.drawPublicText(renderer, r.str(), row.x + 166, row.y + 5, {255, 220, 75, 255}, 1, false);
+            ui.drawPublicText(renderer, l.str(), row.x + 6, row.y + 4, Constants::COLOR_WHITE, 1, false);
+            ui.drawPublicText(renderer, r.str(), row.x + 166, row.y + 4, {255, 220, 75, 255}, 1, false);
         } else {
-            const auto& ci = clItems[static_cast<size_t>(i - 6)];
+            const auto& ci = clItems[static_cast<size_t>(i - 8)];
             bool eq = (f.shop.getEquippedClutchGear() == ci.id);
             float cd = f.shop.getClutchCooldownRemaining(ci.id);
             std::ostringstream l, r;
-            l << "[" << (i + 1) << "] ★" << ci.name;
+            l << "★ " << ci.name;
             if (eq) r << "裝備中";
             else if (cd > 0.0f) r << static_cast<int>(std::ceil(cd)) << "s";
             else r << ci.cost << "G";
-            ui.drawPublicText(renderer, l.str(), row.x + 6, row.y + 5, ci.accentColor, 1, false);
-            ui.drawPublicText(renderer, r.str(), row.x + 162, row.y + 5, eq ? Constants::COLOR_ACID : SDL_Color{255, 220, 75, 255}, 1, false);
+            ui.drawPublicText(renderer, l.str(), row.x + 6, row.y + 4, ci.accentColor, 1, false);
+            ui.drawPublicText(renderer, r.str(), row.x + 162, row.y + 4, eq ? Constants::COLOR_ACID : SDL_Color{255, 220, 75, 255}, 1, false);
         }
     }
 

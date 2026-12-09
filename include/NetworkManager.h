@@ -84,7 +84,7 @@ struct NetFighterSnap {
     int16_t kills = 0;
     int16_t deaths = 0;
     int16_t minionKills = 0;
-    uint8_t itemLevels[6]{0, 0, 0, 0, 0, 0};
+    uint8_t itemLevels[8]{0, 0, 0, 0, 0, 0, 0, 0};
     uint8_t clutchGearId = 0;
     uint8_t clutchCdSec[3]{0, 0, 0};
 };

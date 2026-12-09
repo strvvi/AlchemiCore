@@ -1149,23 +1149,23 @@ SDL_Rect UIManager::getShopItemRect(int index) const {
     const int col = index % 2;
     const int row = index / 2;
     const int cardW = 400;
-    const int cardH = 114;
+    const int cardH = 92;
     const int gapX = 22;
-    const int gapY = 12;
+    const int gapY = 8;
     const int startX = 48;
-    const int startY = 110;
+    const int startY = 104;
     return {startX + col * (cardW + gapX), startY + row * (cardH + gapY), cardW, cardH};
 }
 
 SDL_Rect UIManager::getClutchItemRect(int index) const {
     const int cardW = 264;
-    const int cardH = 118;
+    const int cardH = 112;
     const int gap = 15;
-    return {48 + index * (cardW + gap), 516, cardW, cardH};
+    return {48 + index * (cardW + gap), 532, cardW, cardH};
 }
 
 SDL_Rect UIManager::getSellClutchButtonRect() const {
-    return {924, 488, 290, 36};
+    return {924, 502, 290, 34};
 }
 
 SDL_Rect UIManager::getSellModeButtonRect() const {
@@ -1173,7 +1173,7 @@ SDL_Rect UIManager::getSellModeButtonRect() const {
 }
 
 SDL_Rect UIManager::getShopContinueButtonRect() const {
-    return {906, 580, 326, 54};
+    return {906, 584, 326, 54};
 }
 
 int UIManager::hitTestShopItemCard(Vec2 mousePos) const {
@@ -1218,7 +1218,7 @@ void UIManager::renderShopScreen(SDL_Renderer* renderer,
 
     std::ostringstream header;
     if (sellMode) {
-        header << "【賣裝換錢模式】點 1~5 賣出舊裝備！";
+        header << "【賣裝換錢模式】點 1~7 賣出舊裝備！";
     } else if (betweenWaves) {
         header << "第 " << currentWave << " 波通關！裝備商店";
     } else {
@@ -1226,9 +1226,10 @@ void UIManager::renderShopScreen(SDL_Renderer* renderer,
     }
     SDL_Color hdrCol = sellMode ? Constants::COLOR_DANGER
                                 : (betweenWaves ? Constants::COLOR_REACTOR : Constants::COLOR_ELECTRIC);
-    drawText(renderer, header.str(), 48, 24, hdrCol, 3, false);
-    drawText(renderer, "[1~6] 買裝備｜[S] 切換賣裝模式賣 1~5 湊錢｜[7~9] 保命裝(角色&主堡共用)｜[X] 秒賣保命裝",
-             48, 78, Constants::COLOR_TEXT_DIM, 1, false);
+    drawText(renderer, header.str(), 48, 22, hdrCol, 3, false);
+    std::string subTip = "[1~8] 買裝備｜[S] 賣 1~7 舊裝｜[Z/C/V] 保命神裝｜[X] 秒賣保命裝｜第 " +
+                         std::to_string(shop.getScalingChapter()) + " 章上限加成";
+    drawText(renderer, subTip, 48, 76, Constants::COLOR_TEXT_DIM, 1, false);
 
     // Sell Mode Toggle Button
     SDL_Rect sellModeBtn = getSellModeButtonRect();
@@ -1258,21 +1259,21 @@ void UIManager::renderShopScreen(SDL_Renderer* renderer,
 
             std::ostringstream title;
             title << "[" << (i + 1) << "] " << item.name;
-            drawText(renderer, title.str(), card.x + 16, card.y + 12, Constants::COLOR_WHITE, 2, false);
+            drawText(renderer, title.str(), card.x + 14, card.y + 8, Constants::COLOR_WHITE, 2, false);
 
             std::ostringstream lvl;
             lvl << "Lv." << item.level;
-            drawText(renderer, lvl.str(), card.x + card.w - 72, card.y + 16, borderCol, 1, false);
+            drawText(renderer, lvl.str(), card.x + card.w - 72, card.y + 12, borderCol, 1, false);
 
-            drawText(renderer, item.effectLine1, card.x + 16, card.y + 44, Constants::COLOR_TEXT_DIM, 1, false);
+            drawText(renderer, item.effectLine1, card.x + 14, card.y + 38, Constants::COLOR_TEXT_DIM, 1, false);
             drawText(renderer, sellable ? "點擊降 1 級並立即退還 70% 金幣" : "無法賣出",
-                     card.x + 16, card.y + 68, sellable ? Constants::COLOR_DANGER : Constants::COLOR_TEXT_DIM, 1, false);
+                     card.x + 14, card.y + 60, sellable ? Constants::COLOR_DANGER : Constants::COLOR_TEXT_DIM, 1, false);
 
-            SDL_Rect priceRect{card.x + card.w - 134, card.y + card.h - 34, 120, 24};
+            SDL_Rect priceRect{card.x + card.w - 132, card.y + card.h - 30, 118, 22};
             SDL_SetRenderDrawColor(renderer, sellable ? 95 : 35, sellable ? 28 : 40, sellable ? 32 : 52, 235);
             SDL_RenderFillRect(renderer, &priceRect);
             std::string refStr = sellable ? ("賣出 +" + std::to_string(shop.getStandardSellRefund(i)) + " G") : "無可賣";
-            drawText(renderer, refStr, priceRect.x + priceRect.w / 2, priceRect.y + 3,
+            drawText(renderer, refStr, priceRect.x + priceRect.w / 2, priceRect.y + 2,
                      sellable ? SDL_Color{255, 225, 85, 255} : Constants::COLOR_TEXT_DIM, 1, true);
         } else {
             bool affordable = shop.canAfford(i);
@@ -1282,21 +1283,21 @@ void UIManager::renderShopScreen(SDL_Renderer* renderer,
 
             std::ostringstream title;
             title << "[" << (i + 1) << "] " << item.name;
-            drawText(renderer, title.str(), card.x + 16, card.y + 12, Constants::COLOR_WHITE, 2, false);
+            drawText(renderer, title.str(), card.x + 14, card.y + 8, Constants::COLOR_WHITE, 2, false);
 
             std::ostringstream lvl;
             if (item.maxLevel >= 50) lvl << "已購 " << item.level << " 次";
             else lvl << "Lv." << item.level << "/" << item.maxLevel;
-            drawText(renderer, lvl.str(), card.x + card.w - 92, card.y + 16, borderCol, 1, false);
+            drawText(renderer, lvl.str(), card.x + card.w - 92, card.y + 12, borderCol, 1, false);
 
-            drawText(renderer, item.effectLine1, card.x + 16, card.y + 44, item.accentColor, 1, false);
-            drawText(renderer, item.effectLine2, card.x + 16, card.y + 68, Constants::COLOR_TEXT_DIM, 1, false);
+            drawText(renderer, item.effectLine1, card.x + 14, card.y + 38, item.accentColor, 1, false);
+            drawText(renderer, item.effectLine2, card.x + 14, card.y + 60, Constants::COLOR_TEXT_DIM, 1, false);
 
-            SDL_Rect priceRect{card.x + card.w - 118, card.y + card.h - 34, 104, 24};
+            SDL_Rect priceRect{card.x + card.w - 116, card.y + card.h - 30, 102, 22};
             if (item.isMaxed()) {
                 SDL_SetRenderDrawColor(renderer, 30, 80, 55, 230);
                 SDL_RenderFillRect(renderer, &priceRect);
-                drawText(renderer, "已滿級", priceRect.x + priceRect.w / 2, priceRect.y + 3, Constants::COLOR_ACID, 1, true);
+                drawText(renderer, "已滿級", priceRect.x + priceRect.w / 2, priceRect.y + 2, Constants::COLOR_ACID, 1, true);
             } else {
                 SDL_SetRenderDrawColor(renderer, affordable ? 75 : 35, affordable ? 62 : 40, affordable ? 22 : 52, 235);
                 SDL_RenderFillRect(renderer, &priceRect);
@@ -1304,16 +1305,17 @@ void UIManager::renderShopScreen(SDL_Renderer* renderer,
                 SDL_RenderDrawRect(renderer, &priceRect);
                 std::ostringstream costStr;
                 costStr << item.getCurrentCost() << " G";
-                drawText(renderer, costStr.str(), priceRect.x + priceRect.w / 2, priceRect.y + 3,
+                drawText(renderer, costStr.str(), priceRect.x + priceRect.w / 2, priceRect.y + 2,
                          affordable ? SDL_Color{255, 225, 85, 255} : Constants::COLOR_TEXT_DIM, 1, true);
             }
         }
     }
 
     // Bottom Row: 3 Clutch Survival Gear Cards (Protects BOTH Hero & ReactorCore!)
-    drawText(renderer, "★ 保命神裝區（角色與主堡雙重守護！僅 1 格，按 [X] 秒賣退 70%）",
-             48, 488, {255, 215, 75, 255}, 1, false);
+    drawText(renderer, "★ 保命神裝區（角色與主堡雙重守護！僅 1 格，[Z/C/V] 購買，[X] 秒賣退 70%）",
+             48, 506, {255, 215, 75, 255}, 1, false);
 
+    const char* clutchKeys[3] = {"Z", "C", "V"};
     const auto& clutchList = shop.getClutchItems();
     for (int i = 0; i < static_cast<int>(clutchList.size()); ++i) {
         const auto& cItem = clutchList[static_cast<size_t>(i)];
@@ -1327,7 +1329,7 @@ void UIManager::renderShopScreen(SDL_Renderer* renderer,
         drawPanel(renderer, card, bCol, hover && canBuy, 230);
 
         std::ostringstream cTitle;
-        cTitle << "[" << (7 + i) << "] " << cItem.name;
+        cTitle << "[" << clutchKeys[i % 3] << "] " << cItem.name;
         drawText(renderer, cTitle.str(), card.x + 14, card.y + 12, cItem.accentColor, 2, false);
         drawText(renderer, cItem.shortDesc, card.x + 14, card.y + 44, Constants::COLOR_WHITE, 1, false);
 
@@ -1353,13 +1355,13 @@ void UIManager::renderShopScreen(SDL_Renderer* renderer,
     }
 
     // Right Panel: Character Stats + 1-Slot Clutch Gear & Instant Sell Button
-    SDL_Rect statsPanel{906, 110, 326, 456};
+    SDL_Rect statsPanel{906, 104, 326, 468};
     const CharacterProfile& prof = player.getProfile();
     drawPanel(renderer, statsPanel, prof.accentColor, false, 232);
 
-    textures.drawCharacterSprite(renderer, prof.id, player.getSkinId(), {static_cast<float>(statsPanel.x + 52), static_cast<float>(statsPanel.y + 50)}, 70.0f, 70.0f);
-    drawText(renderer, prof.name, statsPanel.x + 100, statsPanel.y + 22, Constants::COLOR_WHITE, 2, false);
-    drawText(renderer, prof.weaponLabel, statsPanel.x + 100, statsPanel.y + 52, prof.accentColor, 1, false);
+    textures.drawCharacterSprite(renderer, prof.id, player.getSkinId(), {static_cast<float>(statsPanel.x + 52), static_cast<float>(statsPanel.y + 46)}, 68.0f, 68.0f);
+    drawText(renderer, prof.name, statsPanel.x + 100, statsPanel.y + 18, Constants::COLOR_WHITE, 2, false);
+    drawText(renderer, prof.weaponLabel, statsPanel.x + 100, statsPanel.y + 48, prof.accentColor, 1, false);
 
     auto pct = [](float v) { return std::to_string(static_cast<int>(std::round(v * 100.0f))) + "%"; };
     int cdReduction = static_cast<int>(std::round((1.0f - player.getCooldownMult()) * 100.0f));
@@ -1369,28 +1371,30 @@ void UIManager::renderShopScreen(SDL_Renderer* renderer,
         {"反應爐 HP", std::to_string(static_cast<int>(std::ceil(reactor.getHp()))) + " / " + std::to_string(static_cast<int>(reactor.getMaxHp()))},
         {"攻擊傷害",  pct(player.getDamageMult())},
         {"射擊攻速",  pct(player.getFireRateMult())},
+        {"移動速度",  pct(player.getMoveSpeedMult())},
+        {"暴擊機率",  pct(player.getCritChance())},
         {"冷卻縮減",  (cdReduction >= 0 ? "-" : "+") + std::to_string(std::abs(cdReduction)) + "%"},
         {"單發彈數",  std::to_string(player.getProjectileCount()) + " 顆"}
     };
 
-    int ry = statsPanel.y + 98;
+    int ry = statsPanel.y + 92;
     for (const auto& r : rows) {
         drawText(renderer, r.first, statsPanel.x + 22, ry, Constants::COLOR_TEXT_DIM, 1, false);
         drawText(renderer, r.second, statsPanel.x + 185, ry, Constants::COLOR_WHITE, 1, false);
-        ry += 28;
+        ry += 24;
     }
 
     // Current Equipped Clutch Gear box inside Right Panel
     const ClutchGearItem* eqInfo = shop.getClutchItemInfo(shop.getEquippedClutchGear());
-    drawText(renderer, "目前保命欄 (1/1)：", statsPanel.x + 22, statsPanel.y + 286, {255, 215, 75, 255}, 1, false);
+    drawText(renderer, "目前保命欄 (1/1)：", statsPanel.x + 22, statsPanel.y + 306, {255, 215, 75, 255}, 1, false);
     if (eqInfo) {
-        drawText(renderer, eqInfo->name, statsPanel.x + 178, statsPanel.y + 286, eqInfo->accentColor, 1, false);
+        drawText(renderer, eqInfo->name, statsPanel.x + 178, statsPanel.y + 306, eqInfo->accentColor, 1, false);
         SDL_Rect sellBtn = getSellClutchButtonRect();
         int refund = static_cast<int>(std::round(eqInfo->cost * 0.70f));
         std::string sellLabel = "[X] 賣出 " + std::string(eqInfo->name) + " (+" + std::to_string(refund) + "G)";
         drawButton(renderer, sellBtn, sellLabel, Constants::COLOR_DANGER, pointInRect(mousePos, sellBtn), 1);
     } else {
-        drawText(renderer, "空（可購買 7/8/9）", statsPanel.x + 172, statsPanel.y + 286, Constants::COLOR_TEXT_DIM, 1, false);
+        drawText(renderer, "空（可按 Z/C/V 購買）", statsPanel.x + 156, statsPanel.y + 306, Constants::COLOR_TEXT_DIM, 1, false);
     }
 
     if (!statusMsg.empty()) {

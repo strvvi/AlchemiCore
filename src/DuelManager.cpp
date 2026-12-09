@@ -392,20 +392,23 @@ void DuelManager::triggerFighterSkill(DuelFighterState& attacker,
             resolveElementOnHero(enemyHero, attacker, ElementType::WATER, dmg, {1.0f, 0.0f}, audio);
         }
     } else if (prof.id == CharacterId::USAGI) {
-        Vec2 oldPos = pPos;
-        Vec2 aim = attacker.hero.getAimDir();
-        attacker.hero.teleportClamped(oldPos + aim * 195.0f);
-        Vec2 newPos = attacker.hero.getPos();
-        particles.spawnLaserBeam(oldPos, newPos, Constants::COLOR_ELECTRIC, 0.28f);
-        particles.spawnShockwave(newPos, 130.0f, Constants::COLOR_ELECTRIC, Constants::COLOR_FIRE, 0.34f);
+        float usagiRad = 205.0f * attacker.hero.getReactionRadiusMult();
+        particles.spawnShockwave(pPos, usagiRad, Constants::COLOR_ELECTRIC, Constants::COLOR_FIRE, 0.40f);
+        recordNetEffect(1, ElementType::ELECTRIC, pPos.x, pPos.y, usagiRad, 0.0f);
+        for (int k = 0; k < 6; ++k) {
+            float a = static_cast<float>(k) * (6.2831853f / 6.0f);
+            particles.spawnLightning(pPos, {pPos.x + std::cos(a) * usagiRad * 0.9f, pPos.y + std::sin(a) * usagiRad * 0.9f},
+                                     Constants::COLOR_ELECTRIC, 0.26f);
+        }
+        particles.spawnFloatingText(pPos + Vec2{0.0f, -28.0f}, "呀哈！天雷轟擊！", Constants::COLOR_ELECTRIC, 2, 0.95f);
 
         for (auto& m : minions) {
-            if (m.alive && m.team != attacker.team && Vec2::distSq(newPos, m.pos) <= 135.0f * 135.0f) {
-                resolveElementOnMinion(m, attacker, ElementType::ELECTRIC, dmg * 1.15f, aim, audio);
+            if (m.alive && m.team != attacker.team && Vec2::distSq(pPos, m.pos) <= usagiRad * usagiRad) {
+                resolveElementOnMinion(m, attacker, ElementType::ELECTRIC, dmg * 1.35f, (m.pos - pPos).normalized(), audio);
             }
         }
-        if (enemyHero.respawnTimer <= 0.0f && Vec2::distSq(newPos, enemyHero.hero.getPos()) <= 135.0f * 135.0f) {
-            resolveElementOnHero(enemyHero, attacker, ElementType::ELECTRIC, dmg * 1.15f, aim, audio);
+        if (enemyHero.respawnTimer <= 0.0f && Vec2::distSq(pPos, enemyHero.hero.getPos()) <= usagiRad * usagiRad) {
+            resolveElementOnHero(enemyHero, attacker, ElementType::ELECTRIC, dmg * 1.35f, (enemyHero.hero.getPos() - pPos).normalized(), audio);
         }
     } else {
         // Momonga: Self protective invuln + enemy vulnerability
@@ -636,7 +639,7 @@ void DuelManager::resolveElementOnHero(DuelFighterState& victim,
 void DuelManager::executeShopCursorAction(DuelFighterState& f, AudioManager& audio) {
     ReactorCore dummyCore;
     std::string msg;
-    if (f.shopCursor < 6) {
+    if (f.shopCursor < 8) {
         bool ok = f.shopSellMode
             ? f.shop.trySellStandard(f.shopCursor, f.hero, msg)
             : f.shop.tryPurchase(f.shopCursor, f.hero, dummyCore, msg);
@@ -650,7 +653,7 @@ void DuelManager::executeShopCursorAction(DuelFighterState& f, AudioManager& aud
         }
         audio.playSfx(ok ? (f.shopSellMode ? "coin" : "buy") : "hit");
     } else {
-        bool ok = f.shop.tryBuyClutchGear(f.shopCursor - 6, msg);
+        bool ok = f.shop.tryBuyClutchGear(f.shopCursor - 8, msg);
         audio.playSfx(ok ? "buy" : "hit");
     }
     f.shopMsg = msg;
@@ -734,9 +737,9 @@ void DuelManager::handleKeyDown(SDL_Keycode key, AudioManager& audio) {
         if (p2.shopOpen) {
             std::string msg;
             if (key == SDLK_LEFTBRACKET) {
-                p2.shopCursor = (p2.shopCursor + 8) % 9;
+                p2.shopCursor = (p2.shopCursor + 10) % 11;
             } else if (key == SDLK_RIGHTBRACKET) {
-                p2.shopCursor = (p2.shopCursor + 1) % 9;
+                p2.shopCursor = (p2.shopCursor + 1) % 11;
             } else if (key == SDLK_o || key == SDLK_BACKSLASH) {
                 executeShopCursorAction(p2, audio);
             } else if (key == SDLK_BACKSPACE) {
@@ -754,8 +757,8 @@ void DuelManager::handleMouseClick(Vec2 mousePos, AudioManager& audio) {
     // Allow mouse clicking items in either open side-shop as a convenient bonus
     auto checkShopClick = [&](DuelFighterState& f, int baseX) {
         if (!f.shopOpen) return;
-        for (int i = 0; i < 9; ++i) {
-            SDL_Rect row{baseX + 10, 118 + i * 34, 222, 30};
+        for (int i = 0; i < 11; ++i) {
+            SDL_Rect row{baseX + 10, 114 + i * 28, 222, 26};
             if (pointIn(mousePos, row)) {
                 f.shopCursor = i;
                 executeShopCursorAction(f, audio);
@@ -1263,19 +1266,19 @@ void DuelManager::applyRemoteP2Input(const NetInputPacket& in, AudioManager& aud
     auto shopAct = static_cast<NetShopAction>(in.shopAction);
     if (shopAct != NetShopAction::NONE) {
         std::string msg;
-        if (shopAct == NetShopAction::BUY_STD && in.shopSlot < 6) {
+        if (shopAct == NetShopAction::BUY_STD && in.shopSlot < 8) {
             p2.shopCursor = in.shopSlot;
             p2.shopSellMode = false;
             executeShopCursorAction(p2, audio);
             recordNetSfx(NET_SFX_BUY);
-        } else if (shopAct == NetShopAction::SELL_STD && in.shopSlot < 6) {
+        } else if (shopAct == NetShopAction::SELL_STD && in.shopSlot < 8) {
             p2.shopCursor = in.shopSlot;
             p2.shopSellMode = true;
             executeShopCursorAction(p2, audio);
             p2.shopSellMode = false;
             recordNetSfx(NET_SFX_COIN);
         } else if (shopAct == NetShopAction::BUY_CLUTCH && in.shopSlot < 3) {
-            p2.shopCursor = 6 + in.shopSlot;
+            p2.shopCursor = 8 + in.shopSlot;
             executeShopCursorAction(p2, audio);
             recordNetSfx(NET_SFX_BUY);
         } else if (shopAct == NetShopAction::SELL_CLUTCH) {
@@ -1343,7 +1346,7 @@ void DuelManager::buildSnapshot(NetDuelSnapshot& out) {
         dst.deaths = static_cast<int16_t>(f.deaths);
         dst.minionKills = static_cast<int16_t>(f.minionKills);
         const auto& items = f.shop.getItems();
-        for (size_t i = 0; i < items.size() && i < 6; ++i) {
+        for (size_t i = 0; i < items.size() && i < 8; ++i) {
             dst.itemLevels[i] = static_cast<uint8_t>(items[i].level);
         }
         dst.clutchGearId = static_cast<uint8_t>(f.shop.getEquippedClutchGear());
@@ -1389,16 +1392,16 @@ bool DuelManager::handleClientShopClick(Vec2 mousePos, NetShopAction& outAct, ui
     SDL_Rect panel{baseX, 82, 242, 412};
     if (!pointIn(mousePos, panel)) return false;
 
-    for (int i = 0; i < 9; ++i) {
-        SDL_Rect row{baseX + 10, 118 + i * 34, 222, 30};
+    for (int i = 0; i < 11; ++i) {
+        SDL_Rect row{baseX + 10, 114 + i * 28, 222, 26};
         if (pointIn(mousePos, row)) {
             p2.shopCursor = i;
-            if (i < 6) {
+            if (i < 8) {
                 outAct = p2.shopSellMode ? NetShopAction::SELL_STD : NetShopAction::BUY_STD;
                 outSlot = static_cast<uint8_t>(i);
             } else {
                 outAct = NetShopAction::BUY_CLUTCH;
-                outSlot = static_cast<uint8_t>(i - 6);
+                outSlot = static_cast<uint8_t>(i - 8);
             }
             return true;
         }
@@ -1558,12 +1561,12 @@ void DuelManager::renderFighterSideShop(SDL_Renderer* renderer,
     const auto& stdItems = f.shop.getItems();
     const auto& clItems = f.shop.getClutchItems();
 
-    for (int i = 0; i < 9; ++i) {
-        SDL_Rect row{baseX + 10, 118 + i * 34, 222, 30};
+    for (int i = 0; i < 11; ++i) {
+        SDL_Rect row{baseX + 10, 114 + i * 28, 222, 26};
         bool selected = (f.shopCursor == i);
         ui.drawPublicPanel(renderer, row, selected ? Constants::COLOR_ELECTRIC : Constants::COLOR_TEXT_DIM, selected, 205);
 
-        if (i < 6) {
+        if (i < 8) {
             const auto& it = stdItems[static_cast<size_t>(i)];
             std::ostringstream lbl, right;
             lbl << "[" << (i + 1) << "] " << it.name << " Lv" << it.level;
@@ -1572,19 +1575,19 @@ void DuelManager::renderFighterSideShop(SDL_Renderer* renderer,
             } else {
                 right << (it.isMaxed() ? "滿" : (std::to_string(it.getCurrentCost()) + "G"));
             }
-            ui.drawPublicText(renderer, lbl.str(), row.x + 6, row.y + 5, Constants::COLOR_WHITE, 1, false);
-            ui.drawPublicText(renderer, right.str(), row.x + 168, row.y + 5, {255, 220, 75, 255}, 1, false);
+            ui.drawPublicText(renderer, lbl.str(), row.x + 6, row.y + 4, Constants::COLOR_WHITE, 1, false);
+            ui.drawPublicText(renderer, right.str(), row.x + 168, row.y + 4, {255, 220, 75, 255}, 1, false);
         } else {
-            const auto& ci = clItems[static_cast<size_t>(i - 6)];
+            const auto& ci = clItems[static_cast<size_t>(i - 8)];
             bool eq = (f.shop.getEquippedClutchGear() == ci.id);
             float cd = f.shop.getClutchCooldownRemaining(ci.id);
             std::ostringstream lbl, right;
-            lbl << "[" << (i + 1) << "] ★" << ci.name;
+            lbl << "★ " << ci.name;
             if (eq) right << "裝備中";
             else if (cd > 0.0f) right << static_cast<int>(std::ceil(cd)) << "s";
             else right << ci.cost << "G";
-            ui.drawPublicText(renderer, lbl.str(), row.x + 6, row.y + 5, ci.accentColor, 1, false);
-            ui.drawPublicText(renderer, right.str(), row.x + 164, row.y + 5, eq ? Constants::COLOR_ACID : SDL_Color{255, 220, 75, 255}, 1, false);
+            ui.drawPublicText(renderer, lbl.str(), row.x + 6, row.y + 4, ci.accentColor, 1, false);
+            ui.drawPublicText(renderer, right.str(), row.x + 164, row.y + 4, eq ? Constants::COLOR_ACID : SDL_Color{255, 220, 75, 255}, 1, false);
         }
     }
 

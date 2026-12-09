@@ -43,7 +43,9 @@ class ShopManager {
 public:
     ShopManager();
 
-    void reset();
+    void reset(int chapterNum = 1);
+    void setChapterCapScaling(int chapterNum);
+    int getScalingChapter() const { return scalingChapter; }
     void updateCooldowns(float dt);
     void addGold(int amount);
 
@@ -70,9 +72,9 @@ public:
     const std::vector<EquipmentItem>& getItems() const { return items; }
     const std::vector<ClutchGearItem>& getClutchItems() const { return clutchItems; }
 
-    void syncFromNetwork(int goldVal, const uint8_t levels[6], ClutchGearId clutchId, const uint8_t clutchCds[3]) {
+    void syncFromNetwork(int goldVal, const uint8_t levels[8], ClutchGearId clutchId, const uint8_t clutchCds[3]) {
         gold = goldVal;
-        for (size_t i = 0; i < items.size() && i < 6; ++i) {
+        for (size_t i = 0; i < items.size() && i < 8; ++i) {
             items[i].level = levels[i];
         }
         equippedClutch = clutchId;
@@ -86,6 +88,7 @@ private:
     std::vector<ClutchGearItem> clutchItems;
     ClutchGearId equippedClutch = ClutchGearId::NONE;
     std::map<ClutchGearId, float> clutchCooldowns;
+    int scalingChapter = 1;
     int gold = 0;
     int totalPurchases = 0;
 };

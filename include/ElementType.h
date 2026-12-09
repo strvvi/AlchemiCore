@@ -44,7 +44,9 @@ enum class EquipmentId {
     COOLDOWN_WATCH,     // 冷卻懷錶：衝刺與技能冷卻 -18%
     MULTISHOT,          // 多重彈匣：額外 +1 顆元素彈
     REACTION_CRYSTAL,   // 範圍結晶：反應範圍 +20% & 感電 +1 跳
-    CORE_REPAIR,        // 核心維修組：回復反應爐 +30 HP & 玩家 +35 HP
+    MOVE_BOOTS,         // 疾風長靴：移動速度 +14% & 衝刺冷卻 -8%
+    CRIT_LENS,          // 爆擊透鏡：暴擊率 +15%（暴擊造成 1.75x 傷害）
+    CORE_REPAIR,        // 雙重維修組：回復反應爐 +30 HP & 玩家 +35 HP
     COUNT
 };
 

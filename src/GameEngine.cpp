@@ -411,6 +411,7 @@ void GameEngine::startNewRun(CharacterId charId, int chapterNum) {
     player.setCharacter(charId);
     player.setSkin(saveManager.getEquippedSkin(charId));
     resetGame(); // Every chapter starts fresh with 0 equipment & 0 combat gold!
+    shopManager.setChapterCapScaling(selectedWorldChapter);
     waveManager.startChapter(selectedWorldChapter);
     state = GameState::PLAYING;
     syncBgm();
@@ -488,28 +489,25 @@ void GameEngine::triggerCharacterSkill() {
             break;
         }
         case CharacterId::USAGI: {
-            const Vec2 oldPos = pPos;
-            const Vec2 aim = player.getAimDir();
-            player.teleportClamped(oldPos + aim * 225.0f);
-            const Vec2 newPos = player.getPos();
+            const float radius = 235.0f * player.getReactionRadiusMult();
+            const float dmg = 74.0f * player.getDamageMult();
 
-            particles.spawnLaserBeam(oldPos, newPos, Constants::COLOR_ELECTRIC, 0.30f);
-            particles.spawnShockwave(newPos, 145.0f, Constants::COLOR_ELECTRIC, Constants::COLOR_FIRE, 0.35f);
-            particles.spawnBurst(newPos, 22, Constants::COLOR_ELECTRIC, 90.0f, 290.0f, 0.22f, 0.50f, 4.2f);
-            particles.spawnFloatingText(newPos + Vec2{0.0f, -28.0f}, "呀哈！", Constants::COLOR_ELECTRIC, 2, 0.95f);
-            addScreenShake(7.5f, 0.22f);
+            particles.spawnShockwave(pPos, radius, Constants::COLOR_ELECTRIC, Constants::COLOR_FIRE, 0.42f);
+            particles.spawnShockwave(pPos, radius * 0.58f, Constants::COLOR_WHITE, Constants::COLOR_ELECTRIC, 0.28f);
+            for (int k = 0; k < 6; ++k) {
+                float a = static_cast<float>(k) * (6.2831853f / 6.0f);
+                Vec2 tip{pPos.x + std::cos(a) * radius * 0.92f, pPos.y + std::sin(a) * radius * 0.92f};
+                particles.spawnLightning(pPos, tip, Constants::COLOR_ELECTRIC, 0.28f);
+            }
+            particles.spawnBurst(pPos, 28, Constants::COLOR_ELECTRIC, 95.0f, 320.0f, 0.22f, 0.52f, 4.5f);
+            particles.spawnFloatingText(pPos + Vec2{0.0f, -30.0f}, "呀哈！天雷轟擊！", Constants::COLOR_ELECTRIC, 2, 1.0f);
+            addScreenShake(8.0f, 0.24f);
             audioManager.playSfx("electro");
 
-            Vec2 seg = newPos - oldPos;
-            float segLenSq = std::max(1.0f, seg.lengthSq());
-            float dmg = 55.0f * player.getDamageMult();
             for (auto& e : enemies) {
                 if (!e || !e->isAlive()) continue;
-                float t = std::clamp(Vec2::dot(e->getPos() - oldPos, seg) / segLenSq, 0.0f, 1.0f);
-                Vec2 closest = oldPos + seg * t;
-                bool onPath = Vec2::distSq(e->getPos(), closest) <= (54.0f + e->getRadius()) * (54.0f + e->getRadius());
-                bool atEnd  = Vec2::distSq(e->getPos(), newPos)  <= (145.0f + e->getRadius()) * (145.0f + e->getRadius());
-                if (onPath || atEnd) {
+                float rSum = radius + e->getRadius();
+                if (Vec2::distSq(pPos, e->getPos()) <= rSum * rSum) {
                     e->applyElement(ElementType::ELECTRIC);
                     if (e->takeDamage(dmg, true)) {
                         score += e->getScoreValue() * 2;
@@ -655,15 +653,24 @@ bool GameEngine::runStateTransitionSelfTest() {
 
 bool GameEngine::runShopSelfTest() {
     resetGame();
-    shopManager.addGold(500);
+    shopManager.addGold(800);
     float oldRate = player.getFireRateMult();
     float oldDmg = player.getDamageMult();
     float oldCd = player.getCooldownMult();
+    float oldSpd = player.getMoveSpeedMult();
 
     std::string msg;
     bool b1 = shopManager.tryPurchase(static_cast<int>(EquipmentId::ATTACK_SPEED), player, reactor, msg);
     bool b2 = shopManager.tryPurchase(static_cast<int>(EquipmentId::POWER_BADGE), player, reactor, msg);
     bool b3 = shopManager.tryPurchase(static_cast<int>(EquipmentId::COOLDOWN_WATCH), player, reactor, msg);
+    bool b4 = shopManager.tryPurchase(static_cast<int>(EquipmentId::MOVE_BOOTS), player, reactor, msg);
+    bool b5 = shopManager.tryPurchase(static_cast<int>(EquipmentId::CRIT_LENS), player, reactor, msg);
+
+    // Verify Chapter-scaled equipment level caps (Ch.1 = 5 -> Ch.10 = 9)
+    int ch1Cap = shopManager.getItems()[static_cast<size_t>(EquipmentId::ATTACK_SPEED)].maxLevel;
+    shopManager.setChapterCapScaling(10);
+    int ch10Cap = shopManager.getItems()[static_cast<size_t>(EquipmentId::ATTACK_SPEED)].maxLevel;
+    bool capScaledOk = (ch10Cap > ch1Cap && ch10Cap >= 9);
 
     // Test selling standard equipment (Attack Speed) for 70% refund!
     int goldBeforeSell = shopManager.getGold();
@@ -680,9 +687,12 @@ bool GameEngine::runShopSelfTest() {
     tryActivateStasis();
     bool inStasis = player.isInStasis();
 
-    bool ok = b1 && b2 && b3 && soldStd && refunded && buyRev && blockedSecond && coreSaved && soldRev && buyStasis && inStasis &&
+    bool ok = b1 && b2 && b3 && b4 && b5 && capScaledOk && soldStd && refunded &&
+              buyRev && blockedSecond && coreSaved && soldRev && buyStasis && inStasis &&
               (player.getDamageMult() > oldDmg) &&
-              (player.getCooldownMult() < oldCd);
+              (player.getCooldownMult() < oldCd) &&
+              (player.getMoveSpeedMult() > oldSpd) &&
+              (player.getCritChance() >= 0.14f);
     (void)oldRate;
     resetGame();
     state = GameState::PLAYING;
@@ -1499,13 +1509,17 @@ void GameEngine::handleEvents() {
                     else if (key == SDLK_m) { resetGame(); state = GameState::MENU; syncBgm(); }
                 }
             } else if (state == GameState::SHOP) {
-                if (key >= SDLK_1 && key <= SDLK_6) {
+                if (key >= SDLK_1 && key <= SDLK_8) {
                     buyOrSellShopItem(static_cast<int>(key - SDLK_1));
-                } else if (key >= SDLK_7 && key <= SDLK_9) {
-                    buyClutchItem(static_cast<int>(key - SDLK_7));
+                } else if (key == SDLK_z) {
+                    buyClutchItem(0);
+                } else if (key == SDLK_c) {
+                    buyClutchItem(1);
+                } else if (key == SDLK_v) {
+                    buyClutchItem(2);
                 } else if (key == SDLK_s) {
                     shopSellMode = !shopSellMode;
-                    shopStatusMsg = shopSellMode ? "已進入賣裝模式：按 1~5 賣出舊裝備" : "已切回購買模式";
+                    shopStatusMsg = shopSellMode ? "已進入賣裝模式：按 1~7 賣出舊裝備" : "已切回購買模式";
                     audioManager.playSfx("buy");
                 } else if (key == SDLK_x) {
                     sellClutchItem();
