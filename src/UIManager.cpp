@@ -481,8 +481,8 @@ void UIManager::renderHUD(SDL_Renderer* renderer,
 
     std::ostringstream waveText;
     if (hardMode) waveText << "[困難] ";
-    waveText << "第" << chap.number << "/" << WaveManager::MAX_CHAPTERS << "章 " << chap.name
-             << "｜第 " << waveManager.getCurrentWave() << "/" << WaveManager::MAX_WAVES << " 波";
+    waveText << "Ch." << chap.number << " " << chap.name
+             << "｜關卡 " << waveManager.getCurrentSubStage() << "-" << waveManager.getCurrentWave();
     if (waveManager.isBossWave()) {
         if (!waveManager.isSpawningFinished()) {
             waveText << "｜頭目戰 " << static_cast<int>(std::ceil(waveManager.getTimeRemaining())) << "秒";
@@ -1313,8 +1313,7 @@ void UIManager::renderWorldMap(SDL_Renderer* renderer,
     drawPanel(renderer, infoBox, selUnlocked ? Constants::COLOR_REACTOR : Constants::COLOR_TEXT_DIM, false, 232);
 
     std::ostringstream hdr;
-    hdr << "第 " << selCfg.number << " 章「" << selCfg.name << "」（" << selCfg.number << "-1 ～ "
-        << selCfg.number << "-5）  ｜  守關魔王：" << selCfg.bossName;
+    hdr << "第 " << selCfg.number << " 章「" << selCfg.name << "」（完整 1-1 ～ 5-5 共 25 波）  ｜  最終魔王：" << selCfg.bossName;
     if (hardMode) hdr << "  [困難紅圈]";
     drawText(renderer, hdr.str(), infoBox.x + 26, infoBox.y + 18, Constants::COLOR_REACTOR, 2, false);
     drawText(renderer, selCfg.subtitle, infoBox.x + 26, infoBox.y + 56, Constants::COLOR_WHITE, 1, false);

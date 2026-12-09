@@ -156,7 +156,11 @@ void GameEngine::closeShop() {
     shopSellMode = false;
     if (shopBetweenWaves) {
         shopBetweenWaves = false;
-        waveManager.startWave(waveManager.getCurrentWave() + 1);
+        if (waveManager.getCurrentWave() >= WaveManager::MAX_WAVES) {
+            waveManager.startSubStage(waveManager.getCurrentSubStage() + 1);
+        } else {
+            waveManager.startWave(waveManager.getCurrentWave() + 1);
+        }
     }
     state = GameState::PLAYING;
     syncBgm();
@@ -735,6 +739,8 @@ bool GameEngine::runV2FeaturesSelfTest() {
 
     WaveManager wmTest;
     wmTest.startChapter(10);
+    bool subStageStartOk = (wmTest.getCurrentSubStage() == 1 && wmTest.getCurrentWave() == 1 && !wmTest.isFinalSubStage());
+    wmTest.startSubStage(5);
     wmTest.startWave(5);
     std::vector<std::unique_ptr<Enemy>> activeTest, spawnedTest;
     WaveSpawnContext dummyCtx{
@@ -746,7 +752,8 @@ bool GameEngine::runV2FeaturesSelfTest() {
         []() {}
     };
     wmTest.update(Constants::FIXED_DT, activeTest, spawnedTest, dummyCtx);
-    bool chapter10EscortsOk = (WaveManager::MAX_CHAPTERS == 10 && wmTest.isFinalChapter() &&
+    bool chapter10EscortsOk = (subStageStartOk && WaveManager::MAX_CHAPTERS == 10 &&
+                               wmTest.isFinalChapter() && wmTest.isFinalSubStage() &&
                                WaveManager::getChapterConfig(1).hpMult < 0.85f &&
                                wmTest.getBossesTarget() == 3 && spawnedTest.size() >= 4 &&
                                SaveManager::runSelfTest());
@@ -1891,14 +1898,35 @@ void GameEngine::update(float dt) {
         mouseLeftDown = false;
         if (waveManager.getCurrentWave() >= WaveManager::MAX_WAVES) {
             audioManager.playSfx("victory");
-            audioManager.stopBgm();
-            checkAndRecordHighScore();
-            float hpRatio = reactor.getHp() / std::max(1.0f, reactor.getMaxHp());
-            lastChapterReward = saveManager.recordChapterClear(waveManager.getCurrentChapter(), hpRatio, score);
-            if (!config.smokeTest) {
-                saveManager.save();
+            if (waveManager.isFinalSubStage()) {
+                // Cleared 5-5 of this World Chapter -> Award Stars + Permanent Star Coins & return to World Map!
+                audioManager.stopBgm();
+                checkAndRecordHighScore();
+                float hpRatio = reactor.getHp() / std::max(1.0f, reactor.getMaxHp());
+                lastChapterReward = saveManager.recordChapterClear(waveManager.getCurrentChapter(), hpRatio, score);
+                if (!config.smokeTest) {
+                    saveManager.save();
+                }
+                state = GameState::CHAPTER_CLEAR;
+            } else {
+                // Cleared 1-5 / 2-5 / 3-5 / 4-5 -> Keep combat gear, heal Reactor, pause in Shop before next sub-stage (2-1..5-1)!
+                int curSub = waveManager.getCurrentSubStage();
+                int subBonus = 45 + 15 * curSub;
+                shopManager.addGold(subBonus);
+                reactor.heal(reactor.getMaxHp());
+                player.heal(player.getMaxHp());
+                projectiles.clear();
+                pendingProjectiles.clear();
+                enemies.clear();
+                pendingEnemies.clear();
+                particles.clear();
+                shopBetweenWaves = true;
+                shopSellMode = false;
+                mouseLeftDown = false;
+                state = GameState::SHOP;
+                shopStatusMsg = "完成 " + std::to_string(curSub) + "-5！獎金 +" +
+                                std::to_string(subBonus) + "G，整裝後進入 " + std::to_string(curSub + 1) + "-1！";
             }
-            state = GameState::CHAPTER_CLEAR;
         } else {
             audioManager.playSfx("wave");
             openShop(true);

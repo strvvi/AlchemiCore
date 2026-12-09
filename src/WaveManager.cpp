@@ -91,6 +91,11 @@ void WaveManager::reset() {
 
 void WaveManager::startChapter(int chapterNum) {
     currentChapter = std::clamp(chapterNum, 1, MAX_CHAPTERS);
+    startSubStage(1);
+}
+
+void WaveManager::startSubStage(int subStageNum) {
+    currentSubStage = std::clamp(subStageNum, 1, MAX_SUB_STAGES);
     startWave(1);
 }
 
@@ -98,38 +103,40 @@ void WaveManager::startWave(int waveNum) {
     currentWave = std::clamp(waveNum, 1, MAX_WAVES);
     spawningDone = false;
     bossesSpawned = 0;
-    bossesTarget = (currentChapter <= 2) ? 2 : 3;
+    bossesTarget = (currentSubStage <= 2) ? 2 : 3;
     bossEnrageReinforced = false;
     burstPauseTimer = 0.0f;
     spawnTimer = 0.6f;
-    riftSpawnTimer = (currentChapter <= 4) ? 9.0f : 6.5f;
+    riftSpawnTimer = (currentSubStage <= 2 && currentChapter <= 2) ? 9.5f : 6.8f;
 
-    // Ch.1 gentler entry interval; ramps smoothly across Ch.2 ~ Ch.10
-    float chapterIntervalFactor = (currentChapter == 1)
+    // Gentle Ch.1 entry, ramping smoothly across both sub-stages (1-1..5-5) and Worlds (Ch.1..10)!
+    float worldFactor = (currentChapter == 1)
         ? 1.08f
-        : std::max(0.68f, 1.0f - static_cast<float>(currentChapter - 2) * 0.042f);
+        : std::max(0.74f, 1.0f - static_cast<float>(currentChapter - 2) * 0.032f);
+    float subFactor = std::max(0.76f, 1.0f - static_cast<float>(currentSubStage - 1) * 0.06f);
+    float combinedFactor = std::max(0.62f, worldFactor * subFactor);
 
     switch (currentWave) {
         case 1:
             waveTimer = 25.0f;
-            spawnInterval = 2.05f * chapterIntervalFactor;
+            spawnInterval = 2.05f * combinedFactor;
             break;
         case 2:
             waveTimer = 30.0f;
-            spawnInterval = 1.60f * chapterIntervalFactor;
+            spawnInterval = 1.60f * combinedFactor;
             break;
         case 3:
             waveTimer = 35.0f;
-            spawnInterval = 1.32f * chapterIntervalFactor;
+            spawnInterval = 1.32f * combinedFactor;
             break;
         case 4:
             waveTimer = 40.0f;
-            spawnInterval = (currentChapter == 1) ? 1.32f : (1.22f * chapterIntervalFactor);
+            spawnInterval = (currentChapter == 1 && currentSubStage == 1) ? 1.25f : (1.20f * combinedFactor);
             break;
         case 5:
         default:
             waveTimer = 45.0f;
-            spawnInterval = 2.40f * chapterIntervalFactor;
+            spawnInterval = 2.38f * combinedFactor;
             break;
     }
 }
@@ -169,16 +176,21 @@ std::unique_ptr<Enemy> WaveManager::spawnByWaveMix(const WaveSpawnContext& ctx) 
 
     std::unique_ptr<Enemy> spawned;
     float waveSpeedMult = 1.0f;
-    float waveHpMult = 1.0f + static_cast<float>(currentWave - 1) * 0.08f;
-    float waveDmgMult = 1.0f + static_cast<float>(currentWave - 1) * 0.05f;
+    // Sub-stage 1..5 ramps cleanly inside each World (1-1 ~ 5-5), multiplied by World chapter scaling!
+    float subHpMult  = 1.0f + static_cast<float>(currentSubStage - 1) * 0.34f;
+    float subDmgMult = 1.0f + static_cast<float>(currentSubStage - 1) * 0.14f;
+    float subSpdMult = 1.0f + static_cast<float>(currentSubStage - 1) * 0.045f;
+    float waveHpMult = 1.0f + static_cast<float>(currentWave - 1) * 0.07f;
+    float waveDmgMult = 1.0f + static_cast<float>(currentWave - 1) * 0.04f;
 
     auto makeChapterSignatureEnemy = [&]() -> std::unique_ptr<Enemy> {
-        // Pick from unlocked chapter-specialty archetypes!
+        // Unlock enemy archetypes both by World Chapter AND sub-stage (so 1-1..5-5 ramps richly!)
+        int effTier = std::max(currentChapter, currentSubStage);
         std::vector<int> pool;
-        if (currentChapter >= 2) pool.push_back(1); // ShieldSlime
-        if (currentChapter >= 3) { pool.push_back(2); pool.push_back(3); } // Dasher, Bomber
-        if (currentChapter >= 4) { pool.push_back(4); pool.push_back(5); } // Healer, Sniper
-        if (currentChapter >= 5) pool.push_back(6); // ElementalWard
+        if (effTier >= 2) pool.push_back(1); // ShieldSlime
+        if (effTier >= 3) { pool.push_back(2); pool.push_back(3); } // Dasher, Bomber
+        if (effTier >= 4) { pool.push_back(4); pool.push_back(5); } // Healer, Sniper
+        if (effTier >= 5) pool.push_back(6); // ElementalWard
         if (currentChapter >= 6) { pool.push_back(7); pool.push_back(8); } // Gravity, Trail
         if (currentChapter >= 7) pool.push_back(9); // Buffer
         if (currentChapter >= 8) pool.push_back(10); // Blink
@@ -231,9 +243,9 @@ std::unique_ptr<Enemy> WaveManager::spawnByWaveMix(const WaveSpawnContext& ctx) 
         waveSpeedMult = (currentWave == 4) ? 1.05f : 1.10f;
     }
 
-    spawned->scaleStats(chap.hpMult * waveHpMult,
-                        chap.dmgMult * waveDmgMult,
-                        waveSpeedMult * chap.speedMult,
+    spawned->scaleStats(chap.hpMult * subHpMult * waveHpMult,
+                        chap.dmgMult * subDmgMult * waveDmgMult,
+                        waveSpeedMult * subSpdMult * chap.speedMult,
                         chap.goldMult);
     return spawned;
 }
@@ -251,15 +263,15 @@ void WaveManager::spawnStageBoss(std::vector<std::unique_ptr<Enemy>>& outSpawned
 
     auto boss = std::make_unique<BossSlime>(
         bossPos, ctx.onSpawnMinion, ctx.onSpawnProjectile, ctx.onSpawnHazard, ctx.getPlayerPos, ctx.onLaserStrike);
-    // Stronger Boss HP: Ch.1 gentler 0.62x; Ch.2~10 formidable 0.80x!
-    float bossHpFactor = (currentChapter == 1) ? 0.62f : 0.80f;
-    boss->scaleStats(chap.hpMult * bossHpFactor, chap.dmgMult, chap.speedMult, chap.goldMult);
+    float subHpMult  = 1.0f + static_cast<float>(currentSubStage - 1) * 0.34f;
+    float subDmgMult = 1.0f + static_cast<float>(currentSubStage - 1) * 0.14f;
+    float bossHpFactor = (currentChapter == 1 && currentSubStage == 1) ? 0.62f : 0.80f;
+    boss->scaleStats(chap.hpMult * subHpMult * bossHpFactor, chap.dmgMult * subDmgMult, chap.speedMult, chap.goldMult);
 
-    if (currentChapter == 4 || currentChapter == 5) {
+    // Sub-stage 4-5 explodes into 8 mini slimes; 5-5 explodes into 12!
+    if (currentSubStage == 4) {
         boss->setDeathBurstConfig(8, ctx.onBossBurst);
-    } else if (currentChapter >= 6 && currentChapter <= 9) {
-        boss->setDeathBurstConfig(10, ctx.onBossBurst);
-    } else if (currentChapter >= 10) {
+    } else if (currentSubStage >= 5) {
         boss->setDeathBurstConfig(12, ctx.onBossBurst);
     }
     outSpawned.push_back(std::move(boss));
@@ -289,7 +301,7 @@ void WaveManager::update(float dt,
         burstPauseTimer = std::max(0.0f, burstPauseTimer - dt);
     }
 
-    if (!spawningDone && currentChapter >= 2 && burstPauseTimer <= 0.0f) {
+    if (!spawningDone && (currentChapter >= 2 || currentSubStage >= 2) && burstPauseTimer <= 0.0f) {
         int activeRifts = 0;
         for (const auto& e : activeEnemies) {
             if (e && e->isAlive() && e->isRift()) ++activeRifts;
