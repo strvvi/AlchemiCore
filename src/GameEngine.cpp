@@ -66,6 +66,10 @@ bool GameEngine::init() {
     uiManager.init(config.headless);
     audioManager.init(config.headless);
     loadHighScore();
+    if (!config.smokeTest) {
+        saveManager.load();
+    }
+    selectedWorldChapter = saveManager.getMaxUnlockedChapter();
     resetGame();
 
     initialized = true;
@@ -297,20 +301,11 @@ void GameEngine::applyPlayerDamage(float dmg) {
 }
 
 void GameEngine::advanceToNextChapter() {
-    int nextChap = waveManager.getCurrentChapter() + 1;
-    projectiles.clear();
-    pendingProjectiles.clear();
-    enemies.clear();
-    pendingEnemies.clear();
-    powerUps.clear();
-    pendingPowerUps.clear();
-    particles.clear();
-    reactor.heal(reactor.getMaxHp());
-    player.heal(player.getMaxHp());
-    hazardSpawnTimer = 3.5f;
-    waveManager.startChapter(nextChap);
-    state = GameState::PLAYING;
-    syncBgm();
+    int nextChap = std::min(WaveManager::MAX_CHAPTERS, waveManager.getCurrentChapter() + 1);
+    selectedWorldChapter = saveManager.isChapterUnlocked(nextChap) ? nextChap : saveManager.getMaxUnlockedChapter();
+    resetGame();
+    state = GameState::WORLD_MAP;
+    audioManager.stopBgm();
 }
 
 void GameEngine::syncBgm() {
@@ -393,11 +388,14 @@ void GameEngine::startDuelMatch() {
     syncBgm();
 }
 
-void GameEngine::startNewRun(CharacterId charId) {
+void GameEngine::startNewRun(CharacterId charId, int chapterNum) {
     pausedFromDuel = false;
+    pausedFromCoop = false;
     selectedCharacter = charId;
+    selectedWorldChapter = std::clamp(chapterNum, 1, WaveManager::MAX_CHAPTERS);
     player.setCharacter(charId);
-    resetGame();
+    resetGame(); // Every chapter starts fresh with 0 equipment & 0 combat gold!
+    waveManager.startChapter(selectedWorldChapter);
     state = GameState::PLAYING;
     syncBgm();
 }
@@ -567,6 +565,7 @@ bool GameEngine::runStateTransitionSelfTest() {
     state = GameState::MENU;        render(); saveScreenshotIfRequested("ui_menu.png");
     state = GameState::HOW_TO_PLAY; render(); saveScreenshotIfRequested("ui_howtoplay.png");
     state = GameState::CHAR_SELECT; render(); saveScreenshotIfRequested("ui_charselect.png");
+    state = GameState::WORLD_MAP;   render(); saveScreenshotIfRequested("ui_world_map.png");
     state = GameState::DUEL_SELECT; render(); saveScreenshotIfRequested("ui_duel_select.png");
     duelMode = DuelMode::NET_CLIENT;
     render(); saveScreenshotIfRequested("ui_duel_lan.png");
@@ -618,13 +617,13 @@ bool GameEngine::runStateTransitionSelfTest() {
     closeShop();
     bool upgradedWave = (state == GameState::PLAYING && waveManager.getCurrentWave() == 2);
 
-    // Test Chapter Clear screen & transition to Chapter 2
-    lastChapterBonusGold = 150;
+    // Test Chapter Clear screen & return to World Map (with reset gear!)
+    lastChapterReward = {3, 160, true, true};
     state = GameState::CHAPTER_CLEAR;
     render();
     saveScreenshotIfRequested("ui_chapter_clear.png");
     advanceToNextChapter();
-    bool chapter2Ok = (state == GameState::PLAYING && waveManager.getCurrentChapter() == 2 && waveManager.getCurrentWave() == 1);
+    bool chapter2Ok = (state == GameState::WORLD_MAP);
 
     state = GameState::GAME_OVER;   render();
     state = GameState::VICTORY;     render();
@@ -735,7 +734,7 @@ bool GameEngine::runV2FeaturesSelfTest() {
     bool bossEnrageShieldOk = (testBoss.isEnraged() && testBoss.hasEnrageShield());
 
     WaveManager wmTest;
-    wmTest.startChapter(5);
+    wmTest.startChapter(10);
     wmTest.startWave(5);
     std::vector<std::unique_ptr<Enemy>> activeTest, spawnedTest;
     WaveSpawnContext dummyCtx{
@@ -747,8 +746,10 @@ bool GameEngine::runV2FeaturesSelfTest() {
         []() {}
     };
     wmTest.update(Constants::FIXED_DT, activeTest, spawnedTest, dummyCtx);
-    bool chapter5EscortsOk = (WaveManager::MAX_CHAPTERS == 5 && wmTest.isFinalChapter() &&
-                              wmTest.getBossesTarget() == 3 && spawnedTest.size() >= 4);
+    bool chapter10EscortsOk = (WaveManager::MAX_CHAPTERS == 10 && wmTest.isFinalChapter() &&
+                               WaveManager::getChapterConfig(1).hpMult < 0.85f &&
+                               wmTest.getBossesTarget() == 3 && spawnedTest.size() >= 4 &&
+                               SaveManager::runSelfTest());
 
     // Verify ElementalWardSlime (10% non-counter DR + no KB vs 100% counter dmg + KB)
     ElementalWardSlime fireWard({300.0f, 300.0f}, ElementType::FIRE);
@@ -786,7 +787,7 @@ bool GameEngine::runV2FeaturesSelfTest() {
 
     startNewRun(CharacterId::CHIIKAWA);
     return splitOk && goldTierOk && shieldBlocked && shieldShattered && healerTriggered &&
-           bossGoldOk && bossPhase1RangedOk && bossEnrageShieldOk && chapter5EscortsOk &&
+           bossGoldOk && bossPhase1RangedOk && bossEnrageShieldOk && chapter10EscortsOk &&
            wardResistOk && wardCounterOk && riftOk && bossBurstOk && dashed && skillUsed;
 }
 
@@ -1055,7 +1056,29 @@ void GameEngine::handleEvents() {
                 } else if (state == GameState::CHAR_SELECT) {
                     int card = uiManager.hitTestCharacterCard(mouseLogicalPos);
                     if (card >= 0 && card <= 3) {
-                        startNewRun(static_cast<CharacterId>(card));
+                        selectedCharacter = static_cast<CharacterId>(card);
+                        selectedWorldChapter = std::clamp(selectedWorldChapter, 1, saveManager.getMaxUnlockedChapter());
+                        state = GameState::WORLD_MAP;
+                        audioManager.playSfx("buy");
+                    }
+                } else if (state == GameState::WORLD_MAP) {
+                    int node = uiManager.hitTestWorldMapNode(mouseLogicalPos);
+                    if (uiManager.hitTestWorldMapCharButton(mouseLogicalPos)) {
+                        state = GameState::CHAR_SELECT;
+                        audioManager.playSfx("buy");
+                    } else if (node >= 1 && node <= WaveManager::MAX_CHAPTERS) {
+                        if (node == selectedWorldChapter && saveManager.isChapterUnlocked(node)) {
+                            startNewRun(selectedCharacter, node);
+                        } else {
+                            selectedWorldChapter = node;
+                            audioManager.playSfx("buy");
+                        }
+                    } else if (uiManager.hitTestWorldMapStartButton(mouseLogicalPos)) {
+                        if (saveManager.isChapterUnlocked(selectedWorldChapter)) {
+                            startNewRun(selectedCharacter, selectedWorldChapter);
+                        } else {
+                            audioManager.playSfx("hit");
+                        }
                     }
                 } else if (state == GameState::SHOP) {
                     int itemIdx = uiManager.hitTestShopItemCard(mouseLogicalPos);
@@ -1291,11 +1314,38 @@ void GameEngine::handleEvents() {
                 if (key == SDLK_ESCAPE || key == SDLK_h || key == SDLK_m) state = GameState::MENU;
                 else if (key == SDLK_SPACE || key == SDLK_RETURN) state = GameState::CHAR_SELECT;
             } else if (state == GameState::CHAR_SELECT) {
-                if (key == SDLK_1) startNewRun(CharacterId::CHIIKAWA);
-                else if (key == SDLK_2) startNewRun(CharacterId::HACHIWARE);
-                else if (key == SDLK_3) startNewRun(CharacterId::USAGI);
-                else if (key == SDLK_4) startNewRun(CharacterId::MOMONGA);
-                else if (key == SDLK_ESCAPE) state = GameState::MENU;
+                if (key >= SDLK_1 && key <= SDLK_4) {
+                    selectedCharacter = static_cast<CharacterId>(key - SDLK_1);
+                    selectedWorldChapter = std::clamp(selectedWorldChapter, 1, saveManager.getMaxUnlockedChapter());
+                    state = GameState::WORLD_MAP;
+                    audioManager.playSfx("buy");
+                } else if (key == SDLK_ESCAPE) {
+                    state = GameState::MENU;
+                }
+            } else if (state == GameState::WORLD_MAP) {
+                if (key == SDLK_LEFT || key == SDLK_a) {
+                    selectedWorldChapter = std::max(1, selectedWorldChapter - 1);
+                    audioManager.playSfx("buy");
+                } else if (key == SDLK_RIGHT || key == SDLK_d) {
+                    selectedWorldChapter = std::min(WaveManager::MAX_CHAPTERS, selectedWorldChapter + 1);
+                    audioManager.playSfx("buy");
+                } else if (key == SDLK_UP || key == SDLK_w) {
+                    if (selectedWorldChapter > 5) selectedWorldChapter -= 5;
+                    audioManager.playSfx("buy");
+                } else if (key == SDLK_DOWN || key == SDLK_s) {
+                    if (selectedWorldChapter <= 5) selectedWorldChapter += 5;
+                    audioManager.playSfx("buy");
+                } else if (key == SDLK_c) {
+                    state = GameState::CHAR_SELECT;
+                } else if (key == SDLK_SPACE || key == SDLK_RETURN) {
+                    if (saveManager.isChapterUnlocked(selectedWorldChapter)) {
+                        startNewRun(selectedCharacter, selectedWorldChapter);
+                    } else {
+                        audioManager.playSfx("hit");
+                    }
+                } else if (key == SDLK_ESCAPE) {
+                    state = GameState::MENU;
+                }
             } else if (state == GameState::PLAYING) {
                 switch (key) {
                     case SDLK_ESCAPE: state = GameState::PAUSED; mouseLeftDown = false; break;
@@ -1340,8 +1390,8 @@ void GameEngine::handleEvents() {
                     else if (key == SDLK_m) { pausedFromDuel = false; resetGame(); state = GameState::MENU; syncBgm(); }
                 } else {
                     if (key == SDLK_ESCAPE) state = GameState::PLAYING;
-                    else if (key == SDLK_r) startNewRun(selectedCharacter);
-                    else if (key == SDLK_c) state = GameState::CHAR_SELECT;
+                    else if (key == SDLK_r) startNewRun(selectedCharacter, waveManager.getCurrentChapter());
+                    else if (key == SDLK_c) state = GameState::WORLD_MAP;
                     else if (key == SDLK_m) { resetGame(); state = GameState::MENU; syncBgm(); }
                 }
             } else if (state == GameState::SHOP) {
@@ -1363,8 +1413,8 @@ void GameEngine::handleEvents() {
                     closeShop();
                 }
             } else if (state == GameState::GAME_OVER || state == GameState::VICTORY) {
-                if (key == SDLK_r) startNewRun(selectedCharacter);
-                else if (key == SDLK_c) state = GameState::CHAR_SELECT;
+                if (key == SDLK_r) startNewRun(selectedCharacter, waveManager.getCurrentChapter());
+                else if (key == SDLK_c) state = GameState::WORLD_MAP;
                 else if (key == SDLK_m) { resetGame(); state = GameState::MENU; }
                 else if (key == SDLK_ESCAPE) running = false;
             }
@@ -1387,7 +1437,8 @@ void GameEngine::handleEvents() {
 void GameEngine::update(float dt) {
     elapsedTime += dt;
 
-    if (state == GameState::MENU || state == GameState::HOW_TO_PLAY || state == GameState::CHAR_SELECT) {
+    if (state == GameState::MENU || state == GameState::HOW_TO_PLAY ||
+        state == GameState::CHAR_SELECT || state == GameState::WORLD_MAP) {
         reactor.update(dt);
         particles.update(dt);
         return;
@@ -1669,6 +1720,35 @@ void GameEngine::update(float dt) {
             particles.spawnFloatingText(reactor.getPos() + Vec2{0.0f, -72.0f},
                                         "魔王爆裂！四散小史萊姆回包襲來！",
                                         Constants::COLOR_ELECTRIC, 2, 1.35f);
+        },
+        [this](Vec2 center, float radius, float duration) {
+            for (auto& ally : enemies) {
+                if (!ally || !ally->isAlive() || ally->isRift()) continue;
+                float r = radius + ally->getRadius();
+                if (Vec2::distSq(center, ally->getPos()) <= r * r) {
+                    ally->applyFrenzyBuff(duration);
+                }
+            }
+            particles.spawnShockwave(center, radius * 0.55f, Constants::COLOR_DANGER, Constants::COLOR_ELECTRIC, 0.30f);
+        },
+        [this](Vec2 center, float radius, float pullForce) {
+            Vec2 toCenter = center - player.getPos();
+            float d = toCenter.length();
+            if (d > 18.0f && d <= radius) {
+                player.teleportClamped(player.getPos() + (toCenter * (1.0f / d)) * pullForce);
+            }
+        },
+        [this](Vec2 lp1, Vec2 lp2, float damage) {
+            particles.spawnLaserBeam(lp1, lp2, Constants::COLOR_DANGER, 0.35f);
+            audioManager.playSfx("electro");
+            addScreenShake(5.5f, 0.20f);
+            Vec2 seg = lp2 - lp1;
+            float segLenSq = std::max(1.0f, seg.lengthSq());
+            float t = std::clamp(((player.getPos().x - lp1.x) * seg.x + (player.getPos().y - lp1.y) * seg.y) / segLenSq, 0.0f, 1.0f);
+            Vec2 closest{lp1.x + seg.x * t, lp1.y + seg.y * t};
+            if (Vec2::dist(player.getPos(), closest) <= 22.0f) {
+                applyPlayerDamage(damage);
+            }
         }
     };
     waveManager.update(dt, enemies, pendingEnemies, spawnCtx);
@@ -1811,15 +1891,14 @@ void GameEngine::update(float dt) {
         mouseLeftDown = false;
         if (waveManager.getCurrentWave() >= WaveManager::MAX_WAVES) {
             audioManager.playSfx("victory");
-            if (waveManager.isFinalChapter()) {
-                checkAndRecordHighScore();
-                audioManager.stopBgm();
-                state = GameState::VICTORY;
-            } else {
-                lastChapterBonusGold = 45 + 15 * waveManager.getCurrentChapter();
-                shopManager.addGold(lastChapterBonusGold);
-                state = GameState::CHAPTER_CLEAR;
+            audioManager.stopBgm();
+            checkAndRecordHighScore();
+            float hpRatio = reactor.getHp() / std::max(1.0f, reactor.getMaxHp());
+            lastChapterReward = saveManager.recordChapterClear(waveManager.getCurrentChapter(), hpRatio, score);
+            if (!config.smokeTest) {
+                saveManager.save();
             }
+            state = GameState::CHAPTER_CLEAR;
         } else {
             audioManager.playSfx("wave");
             openShop(true);
@@ -1950,7 +2029,8 @@ void GameEngine::render() {
     for (const auto& pu : powerUps) {
         if (pu && pu->isAlive()) pu->render(renderer);
     }
-    if (state != GameState::MENU && state != GameState::HOW_TO_PLAY && state != GameState::CHAR_SELECT) {
+    if (state != GameState::MENU && state != GameState::HOW_TO_PLAY &&
+        state != GameState::CHAR_SELECT && state != GameState::WORLD_MAP) {
         player.renderWithSprite(renderer, textureManager, mouseLogicalPos);
     }
     particles.renderOverlayEffects(renderer);
@@ -1964,6 +2044,9 @@ void GameEngine::render() {
         uiManager.renderHowToPlay(renderer, textureManager, mouseLogicalPos, elapsedTime);
     } else if (state == GameState::CHAR_SELECT) {
         uiManager.renderCharacterSelect(renderer, textureManager, mouseLogicalPos, elapsedTime);
+    } else if (state == GameState::WORLD_MAP) {
+        uiManager.renderWorldMap(renderer, textureManager, saveManager, selectedCharacter,
+                                 selectedWorldChapter, hardMode, mouseLogicalPos, elapsedTime);
     } else {
         uiManager.renderEdgeWarnings(renderer, enemies, elapsedTime);
         uiManager.renderHUD(renderer, reactor, player, waveManager, reactionSystem, shopManager, enemies, textureManager,
@@ -1975,8 +2058,8 @@ void GameEngine::render() {
                                        waveManager.getCurrentWave(), shopBetweenWaves, shopSellMode, shopStatusMsg, mouseLogicalPos);
         } else if (state == GameState::CHAPTER_CLEAR) {
             uiManager.renderChapterClearScreen(renderer, textureManager, player,
-                                               waveManager.getCurrentChapter(), lastChapterBonusGold,
-                                               score, shopManager.getGold(), mouseLogicalPos);
+                                               waveManager.getCurrentChapter(), lastChapterReward,
+                                               score, saveManager.getStarCoins(), mouseLogicalPos);
         } else if (state == GameState::PAUSED) {
             uiManager.renderPauseOverlay(renderer);
         } else if (state == GameState::GAME_OVER) {

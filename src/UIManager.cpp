@@ -1207,45 +1207,183 @@ bool UIManager::hitTestNextChapterButton(Vec2 mousePos) const {
     return pointInRect(mousePos, getNextChapterButtonRect());
 }
 
+namespace {
+SDL_Rect getWorldMapNodeRect(int chapterNum) {
+    int idx = std::clamp(chapterNum, 1, 10) - 1;
+    int row = idx / 5;
+    int col = idx % 5;
+    int x = 58 + col * 240;
+    int waveOff = ((col % 2) == 1) ? -14 : 10;
+    int y = (row == 0 ? 158 : 316) + waveOff;
+    return {x, y, 204, 110};
+}
+} // namespace
+
+int UIManager::hitTestWorldMapNode(Vec2 mousePos) const {
+    for (int ch = 1; ch <= WaveManager::MAX_CHAPTERS; ++ch) {
+        if (pointInRect(mousePos, getWorldMapNodeRect(ch))) return ch;
+    }
+    return -1;
+}
+
+bool UIManager::hitTestWorldMapStartButton(Vec2 mousePos) const {
+    return pointInRect(mousePos, {Constants::SCREEN_WIDTH - 360, 566, 300, 62});
+}
+
+bool UIManager::hitTestWorldMapCharButton(Vec2 mousePos) const {
+    return pointInRect(mousePos, {48, 24, 240, 44});
+}
+
+void UIManager::renderWorldMap(SDL_Renderer* renderer,
+                               const TextureManager& textures,
+                               const SaveManager& save,
+                               CharacterId selectedChar,
+                               int selectedChapter,
+                               bool hardMode,
+                               Vec2 mousePos,
+                               float menuTime) const {
+    drawMenuBackdrop(renderer, textures);
+
+    // Top Header Bar: Hero Button | Title | Permanent Star Coins & Total Stars
+    CharacterProfile prof = getCharacterProfile(selectedChar);
+    SDL_Rect charBtn{48, 24, 240, 44};
+    drawButton(renderer, charBtn, std::string("角色：") + prof.name + " [C 更換]", prof.accentColor, pointInRect(mousePos, charBtn), 1);
+
+    drawText(renderer, "世界冒險大地圖｜十大章節挑戰", Constants::SCREEN_WIDTH / 2, 22, Constants::COLOR_REACTOR, 3, true);
+
+    SDL_Rect metaBox{Constants::SCREEN_WIDTH - 344, 20, 296, 52};
+    drawPanel(renderer, metaBox, Constants::COLOR_ELECTRIC, false, 220);
+    std::ostringstream metaLine;
+    metaLine << "★ " << save.getTotalStars() << "/30  ｜  星光幣：" << save.getStarCoins() << " ★G";
+    drawText(renderer, metaLine.str(), metaBox.x + metaBox.w / 2, metaBox.y + 15, Constants::COLOR_ELECTRIC, 1, true);
+
+    // Draw adventure path connectors between Chapter 1 -> 10
+    for (int ch = 1; ch < WaveManager::MAX_CHAPTERS; ++ch) {
+        SDL_Rect r1 = getWorldMapNodeRect(ch);
+        SDL_Rect r2 = getWorldMapNodeRect(ch + 1);
+        Vec2 c1{static_cast<float>(r1.x + r1.w / 2), static_cast<float>(r1.y + r1.h / 2)};
+        Vec2 c2{static_cast<float>(r2.x + r2.w / 2), static_cast<float>(r2.y + r2.h / 2)};
+        bool pathOpen = save.isChapterUnlocked(ch + 1);
+        RenderUtils::drawLineThick(renderer, c1, c2, pathOpen ? 4.0f : 2.0f,
+                                   pathOpen ? Constants::COLOR_REACTOR : Constants::COLOR_TEXT_DIM,
+                                   pathOpen ? 190 : 75);
+    }
+
+    // Draw 10 Chapter Nodes
+    for (int ch = 1; ch <= WaveManager::MAX_CHAPTERS; ++ch) {
+        ChapterConfig cfg = WaveManager::getChapterConfig(ch);
+        SDL_Rect node = getWorldMapNodeRect(ch);
+        bool unlocked = save.isChapterUnlocked(ch);
+        bool selected = (ch == selectedChapter);
+        bool hovered  = pointInRect(mousePos, node);
+        int stars     = save.getChapterStars(ch);
+
+        SDL_Color border = !unlocked ? Constants::COLOR_TEXT_DIM
+                         : (selected ? Constants::COLOR_ELECTRIC
+                         : (stars > 0 ? Constants::COLOR_ACID : Constants::COLOR_REACTOR));
+        drawPanel(renderer, node, border, selected || (unlocked && hovered), unlocked ? 235 : 150);
+
+        std::string chTag = "Ch." + std::to_string(ch) + "  " + cfg.name;
+        drawText(renderer, chTag, node.x + node.w / 2, node.y + 14,
+                 unlocked ? Constants::COLOR_WHITE : Constants::COLOR_TEXT_DIM, 1, true);
+
+        if (!unlocked) {
+            drawText(renderer, "未解鎖（需過第 " + std::to_string(ch - 1) + " 章）",
+                     node.x + node.w / 2, node.y + 48, Constants::COLOR_TEXT_DIM, 1, true);
+        } else {
+            std::string starStr;
+            for (int s = 0; s < 3; ++s) starStr += (s < stars ? "★ " : "☆ ");
+            drawText(renderer, starStr, node.x + node.w / 2, node.y + 44,
+                     stars > 0 ? Constants::COLOR_ELECTRIC : Constants::COLOR_TEXT_DIM, 2, true);
+            drawText(renderer, std::string("魔王：") + cfg.bossName,
+                     node.x + node.w / 2, node.y + 78, Constants::COLOR_TEXT_DIM, 1, true);
+        }
+
+        if (selected && unlocked) {
+            float bob = std::sin(menuTime * 4.5f) * 3.5f;
+            textures.drawSprite(renderer, prof.spriteKey,
+                                {static_cast<float>(node.x + 26), static_cast<float>(node.y + 10) + bob}, 42.0f, 42.0f);
+        }
+    }
+
+    // Bottom Selected Chapter Detail & Launch Panel
+    ChapterConfig selCfg = WaveManager::getChapterConfig(selectedChapter);
+    bool selUnlocked = save.isChapterUnlocked(selectedChapter);
+    SDL_Rect infoBox{48, 494, 1184, 174};
+    drawPanel(renderer, infoBox, selUnlocked ? Constants::COLOR_REACTOR : Constants::COLOR_TEXT_DIM, false, 232);
+
+    std::ostringstream hdr;
+    hdr << "第 " << selCfg.number << " 章「" << selCfg.name << "」（" << selCfg.number << "-1 ～ "
+        << selCfg.number << "-5）  ｜  守關魔王：" << selCfg.bossName;
+    if (hardMode) hdr << "  [困難紅圈]";
+    drawText(renderer, hdr.str(), infoBox.x + 26, infoBox.y + 18, Constants::COLOR_REACTOR, 2, false);
+    drawText(renderer, selCfg.subtitle, infoBox.x + 26, infoBox.y + 56, Constants::COLOR_WHITE, 1, false);
+
+    std::ostringstream rec;
+    rec << "本章最高紀錄：" << save.getChapterBestScore(selectedChapter)
+        << " 分  ｜  規則：每章從 0 裝備、0 局內金幣重新起步，破關可獲得永久「星光幣 ★G」！";
+    drawText(renderer, rec.str(), infoBox.x + 26, infoBox.y + 92, Constants::COLOR_ELECTRIC, 1, false);
+    drawText(renderer, "提示：可用滑鼠點擊或方向鍵選擇已解鎖章節  ｜  [ESC] 返回主選單",
+             infoBox.x + 26, infoBox.y + 132, Constants::COLOR_TEXT_DIM, 1, false);
+
+    SDL_Rect goBtn{Constants::SCREEN_WIDTH - 360, 566, 300, 62};
+    drawButton(renderer, goBtn,
+               selUnlocked ? ("出發挑戰第 " + std::to_string(selectedChapter) + " 章 [SPACE]") : "尚未解鎖",
+               selUnlocked ? Constants::COLOR_ACID : Constants::COLOR_TEXT_DIM,
+               selUnlocked && pointInRect(mousePos, goBtn), 2);
+}
+
 void UIManager::renderChapterClearScreen(SDL_Renderer* renderer,
                                          const TextureManager& textures,
                                          const Player& player,
                                          int clearedChapter,
-                                         int bonusGold,
+                                         const ChapterClearReward& reward,
                                          int score,
-                                         int totalGold,
+                                         int totalStarCoins,
                                          Vec2 mousePos) const {
-    SDL_SetRenderDrawColor(renderer, 8, 12, 22, 215);
+    SDL_SetRenderDrawColor(renderer, 8, 12, 22, 220);
     SDL_Rect full{0, 0, Constants::SCREEN_WIDTH, Constants::SCREEN_HEIGHT};
     SDL_RenderFillRect(renderer, &full);
 
     ChapterConfig doneChap = WaveManager::getChapterConfig(clearedChapter);
-    ChapterConfig nextChap = WaveManager::getChapterConfig(clearedChapter + 1);
 
-    SDL_Rect panel{Constants::SCREEN_WIDTH / 2 - 420, 96, 840, 496};
+    SDL_Rect panel{Constants::SCREEN_WIDTH / 2 - 430, 92, 860, 510};
     drawPanel(renderer, panel, Constants::COLOR_ACID, false, 238);
 
     std::ostringstream title;
-    title << "★ 第 " << doneChap.number << " 章「" << doneChap.name << "」通關！ ★";
-    drawText(renderer, title.str(), Constants::SCREEN_WIDTH / 2, 134, Constants::COLOR_ACID, 3, true);
+    title << "★ 第 " << doneChap.number << " 章「" << doneChap.name << "」破關！ ★";
+    drawText(renderer, title.str(), Constants::SCREEN_WIDTH / 2, 126, Constants::COLOR_ACID, 3, true);
 
     const CharacterProfile& prof = player.getProfile();
-    textures.drawSprite(renderer, prof.spriteKey, {Constants::CENTER_X, 250.0f}, 118.0f, 118.0f);
+    textures.drawSprite(renderer, prof.spriteKey, {Constants::CENTER_X, 236.0f}, 112.0f, 112.0f);
+
+    std::string starDisplay;
+    for (int i = 0; i < 3; ++i) starDisplay += (i < reward.starsEarned ? "★ " : "☆ ");
+    drawText(renderer, "通關評等：" + starDisplay, Constants::SCREEN_WIDTH / 2, 306, Constants::COLOR_ELECTRIC, 2, true);
 
     std::ostringstream rewardLine;
-    rewardLine << "章節通關獎金：+" << bonusGold << " G  ｜  總金幣：" << totalGold << " G  ｜  目前分數：" << score;
-    drawText(renderer, rewardLine.str(), Constants::SCREEN_WIDTH / 2, 330, {255, 220, 75, 255}, 2, true);
+    rewardLine << "永久星光幣獎勵：+" << reward.starCoinsEarned << " ★G"
+               << (reward.firstTimeClear ? "（含首通加碼！）" : "")
+               << "  ｜  目前持有：" << totalStarCoins << " ★G";
+    drawText(renderer, rewardLine.str(), Constants::SCREEN_WIDTH / 2, 352, {255, 220, 75, 255}, 2, true);
 
-    drawText(renderer, "已保留所有已購裝備，並將反應爐血量完全修復！", Constants::SCREEN_WIDTH / 2, 372, Constants::COLOR_WHITE, 1, true);
+    drawText(renderer, "本章分數：" + std::to_string(score) + " 分  ｜  進度已自動存檔（進入下一章時局內裝備將重置歸零）",
+             Constants::SCREEN_WIDTH / 2, 394, Constants::COLOR_WHITE, 1, true);
 
-    std::ostringstream nextTitle;
-    nextTitle << "下一章預告：第 " << nextChap.number << " 章「" << nextChap.name << "」";
-    drawText(renderer, nextTitle.str(), Constants::SCREEN_WIDTH / 2, 418, Constants::COLOR_REACTOR, 2, true);
-    drawText(renderer, nextChap.subtitle, Constants::SCREEN_WIDTH / 2, 452, Constants::COLOR_TEXT_DIM, 1, true);
+    if (clearedChapter < WaveManager::MAX_CHAPTERS) {
+        ChapterConfig nextChap = WaveManager::getChapterConfig(clearedChapter + 1);
+        std::ostringstream nextTitle;
+        nextTitle << (reward.newlyUnlockedNext ? "★ 已解鎖新章節：" : "下一章：")
+                  << "第 " << nextChap.number << " 章「" << nextChap.name << "」";
+        drawText(renderer, nextTitle.str(), Constants::SCREEN_WIDTH / 2, 434, Constants::COLOR_REACTOR, 2, true);
+        drawText(renderer, nextChap.subtitle, Constants::SCREEN_WIDTH / 2, 466, Constants::COLOR_TEXT_DIM, 1, true);
+    } else {
+        drawText(renderer, "★ 恭喜征服全部 10 大章節！你是真正的元素反應大師！ ★",
+                 Constants::SCREEN_WIDTH / 2, 444, Constants::COLOR_ELECTRIC, 2, true);
+    }
 
     SDL_Rect btn = getNextChapterButtonRect();
-    std::string btnLabel = "前往第 " + std::to_string(nextChap.number) + " 章：" + nextChap.name + " [SPACE]";
-    drawButton(renderer, btn, btnLabel, Constants::COLOR_REACTOR, pointInRect(mousePos, btn), 2);
+    drawButton(renderer, btn, "返回世界大地圖 [SPACE]", Constants::COLOR_REACTOR, pointInRect(mousePos, btn), 2);
 }
 
 void UIManager::renderPauseOverlay(SDL_Renderer* renderer) const {
@@ -1278,7 +1416,7 @@ void UIManager::renderEndScreen(SDL_Renderer* renderer,
     SDL_Rect panel{Constants::SCREEN_WIDTH / 2 - 420, 100, 840, 480};
     drawPanel(renderer, panel, titleCol, false, 235);
 
-    drawText(renderer, victory ? "★ 全五章完全破關！大勝利 ★" : "反應爐失守｜挑戰失敗",
+    drawText(renderer, victory ? "★ 全十章完全破關！大勝利 ★" : "反應爐失守｜挑戰失敗",
              Constants::SCREEN_WIDTH / 2, 138, titleCol, 3, true);
 
     if (isNewRecord) {

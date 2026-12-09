@@ -8,6 +8,7 @@
 #include "Player.h"
 #include "ReactionSystem.h"
 #include "ReactorCore.h"
+#include "SaveManager.h"
 #include "ShopManager.h"
 #include "TextureManager.h"
 #include "Vec2.h"
@@ -89,13 +90,22 @@ public:
                           const std::string& statusMsg,
                           Vec2 mousePos) const;
 
+    void renderWorldMap(SDL_Renderer* renderer,
+                        const TextureManager& textures,
+                        const SaveManager& save,
+                        CharacterId selectedChar,
+                        int selectedChapter,
+                        bool hardMode,
+                        Vec2 mousePos,
+                        float menuTime) const;
+
     void renderChapterClearScreen(SDL_Renderer* renderer,
                                   const TextureManager& textures,
                                   const Player& player,
                                   int clearedChapter,
-                                  int bonusGold,
+                                  const ChapterClearReward& reward,
                                   int score,
-                                  int totalGold,
+                                  int totalStarCoins,
                                   Vec2 mousePos) const;
 
     void renderPauseOverlay(SDL_Renderer* renderer) const;
@@ -179,6 +189,9 @@ public:
     int hitTestDuelP2CharAvatar(Vec2 mousePos) const; // 0..3 or -1
     bool hitTestHelpBackButton(Vec2 mousePos) const;
     bool hitTestHelpStartButton(Vec2 mousePos) const;
+    int hitTestWorldMapNode(Vec2 mousePos) const; // 1..10 or -1
+    bool hitTestWorldMapStartButton(Vec2 mousePos) const;
+    bool hitTestWorldMapCharButton(Vec2 mousePos) const;
     int hitTestCharacterCard(Vec2 mousePos) const;   // 0..3 or -1
     int hitTestShopItemCard(Vec2 mousePos) const;    // 0..5 or -1
     int hitTestClutchItemCard(Vec2 mousePos) const;  // 0..2 or -1

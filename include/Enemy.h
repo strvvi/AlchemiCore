@@ -13,6 +13,9 @@ public:
     using ProjectileSpawnCallback = std::function<void(std::unique_ptr<Projectile>)>;
     using HazardSpawnCallback = std::function<void(Vec2 center, float radius, float chargeTime, float damage)>;
     using AreaHealCallback = std::function<void(Vec2 center, float radius, float healAmount)>;
+    using AreaBuffCallback = std::function<void(Vec2 center, float radius, float duration)>;
+    using GravityPullCallback = std::function<void(Vec2 center, float radius, float pullForce)>;
+    using LaserStrikeCallback = std::function<void(Vec2 p1, Vec2 p2, float damage)>;
     using TargetQueryCallback = std::function<Vec2()>;
 
     Enemy(Vec2 startPos, float r, float maxHpVal, float spd, float contactDmg, int scoreVal, int goldVal = 6);
@@ -43,6 +46,8 @@ public:
     void applySlow(float duration);
     void applyCorrosion(float duration);
     void applyVulnerable(float duration);
+    void applyFrenzyBuff(float duration) { frenzyBuffTimer = std::max(frenzyBuffTimer, duration); }
+    bool hasFrenzyBuff() const { return frenzyBuffTimer > 0.0f; }
     void applyKnockback(Vec2 impulse);
     void markReactionHit();
     void scaleSpeed(float mult) { speed *= mult; }
@@ -84,6 +89,7 @@ protected:
     float slowTimer = 0.0f;
     float corrosionTimer = 0.0f;
     float vulnerableTimer = 0.0f;
+    float frenzyBuffTimer = 0.0f;
     float hitFlashTimer = 0.0f;
     float recentReactionTimer = 0.0f;
     float animTimer = 0.0f;
@@ -231,13 +237,105 @@ private:
     int waveCount = 0;
 };
 
+// 1) BomberSlime (Ch.3+): Drops a detonating red blast zone upon getting close or dying!
+class BomberSlime : public Enemy {
+public:
+    BomberSlime(Vec2 startPos, HazardSpawnCallback hazardCb);
+
+    void update(float dt) override;
+    void render(SDL_Renderer* renderer) const override;
+    bool takeDamage(float amount, bool isReactionDamage) override;
+    const char* getTypeName() const override { return "BomberSlime"; }
+
+private:
+    HazardSpawnCallback hazardCallback;
+    bool hasDroppedBomb = false;
+};
+
+// 2) SniperSlime (Ch.4+): Locks a visible red laser sight onto the player, then fires a fast frost bolt!
+class SniperSlime : public Enemy {
+public:
+    SniperSlime(Vec2 startPos, ProjectileSpawnCallback projCb, TargetQueryCallback playerPosCb);
+
+    void update(float dt) override;
+    void render(SDL_Renderer* renderer) const override;
+    const char* getTypeName() const override { return "SniperSlime"; }
+
+private:
+    ProjectileSpawnCallback projectileCallback;
+    TargetQueryCallback playerPosCallback;
+    float shotCooldown = 2.6f;
+    float aimLockTimer = 0.0f;
+    Vec2 lockedDir{0.0f, 1.0f};
+};
+
+// 3) GravitySlime (Ch.6+): Emits a purple gravitational vortex pulling the player toward it!
+class GravitySlime : public Enemy {
+public:
+    GravitySlime(Vec2 startPos, GravityPullCallback pullCb);
+
+    void update(float dt) override;
+    void render(SDL_Renderer* renderer) const override;
+    const char* getTypeName() const override { return "GravitySlime"; }
+
+private:
+    GravityPullCallback pullCallback;
+    float pulseCycle = 0.0f;
+};
+
+// 4) TrailSlime (Ch.6+): Leaves short-lived acid hazard pools behind as it crawls!
+class TrailSlime : public Enemy {
+public:
+    TrailSlime(Vec2 startPos, HazardSpawnCallback hazardCb);
+
+    void update(float dt) override;
+    void render(SDL_Renderer* renderer) const override;
+    const char* getTypeName() const override { return "TrailSlime"; }
+
+private:
+    HazardSpawnCallback hazardCallback;
+    float trailTimer = 1.6f;
+};
+
+// 5) BufferSlime (Ch.7+): Backline Gunsinger drummer granting nearby allies Frenzy (+35% speed, 25% DR)!
+class BufferSlime : public Enemy {
+public:
+    BufferSlime(Vec2 startPos, AreaBuffCallback buffCb);
+
+    void update(float dt) override;
+    void render(SDL_Renderer* renderer) const override;
+    const char* getTypeName() const override { return "BufferSlime"; }
+
+private:
+    AreaBuffCallback buffCallback;
+    float buffTimer = 2.0f;
+    float orbitSign = 1.0f;
+};
+
+// 6) BlinkSlime (Ch.8+): Teleports to the player's flank every few seconds and fires a 3-way spread!
+class BlinkSlime : public Enemy {
+public:
+    BlinkSlime(Vec2 startPos, ProjectileSpawnCallback projCb, TargetQueryCallback playerPosCb);
+
+    void update(float dt) override;
+    void render(SDL_Renderer* renderer) const override;
+    const char* getTypeName() const override { return "BlinkSlime"; }
+
+private:
+    ProjectileSpawnCallback projectileCallback;
+    TargetQueryCallback playerPosCallback;
+    float blinkTimer = 3.2f;
+    float blinkFlash = 0.0f;
+};
+
 class BossSlime : public Enemy {
 public:
     BossSlime(Vec2 startPos,
               MinionSpawnCallback spawnCb,
               ProjectileSpawnCallback projCb,
               HazardSpawnCallback hazardCb = nullptr,
-              TargetQueryCallback playerPosCb = nullptr);
+              TargetQueryCallback playerPosCb = nullptr,
+              LaserStrikeCallback laserCb = nullptr);
 
     void update(float dt) override;
     void render(SDL_Renderer* renderer) const override;
@@ -261,13 +359,19 @@ private:
     ProjectileSpawnCallback projectileCallback;
     HazardSpawnCallback hazardCallback;
     TargetQueryCallback playerPosCallback;
+    LaserStrikeCallback laserCallback;
     std::function<void()> onDeathBurst;
 
-    float sniperTimer = 1.8f;
-    float hazardTimer = 3.2f;
+    float sniperTimer = 1.6f;
+    float hazardTimer = 3.0f;
+    int hazardBurstRemaining = 0;
+    float hazardSubTimer = 0.0f;
+    float crossLaserCooldown = 6.2f;
+    float crossLaserTelegraph = 0.0f;
+    float crossLaserAngle = 0.0f;
     float summonTimer = 5.2f;
-    float barrageTimer = 2.2f;
-    float chargeCooldown = 4.6f;
+    float barrageTimer = 2.0f;
+    float chargeCooldown = 4.4f;
     float chargeWindupTimer = 0.0f;
     float chargeActiveTimer = 0.0f;
     float enrageShieldTimer = 0.0f;

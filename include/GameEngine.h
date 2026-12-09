@@ -13,6 +13,7 @@
 #include "Projectile.h"
 #include "ReactionSystem.h"
 #include "ReactorCore.h"
+#include "SaveManager.h"
 #include "ShopManager.h"
 #include "TextureManager.h"
 #include "UIManager.h"
@@ -50,7 +51,7 @@ private:
     void render();
     void flushPendingAndCleanup();
 
-    void startNewRun(CharacterId charId);
+    void startNewRun(CharacterId charId, int chapterNum = 1);
     void setDuelMode(DuelMode mode);
     void startDuelMatch();
     void enterCoopSelect(bool hostTab);
@@ -90,6 +91,8 @@ private:
     bool initialized = false;
     GameState state = GameState::MENU;
     CharacterId selectedCharacter = CharacterId::CHIIKAWA;
+    int selectedWorldChapter = 1;
+    ChapterClearReward lastChapterReward{};
     CharacterId duelP1Char = CharacterId::CHIIKAWA;
     CharacterId duelP2Char = CharacterId::USAGI;
     DuelMode duelMode = DuelMode::LOCAL_2P;
@@ -134,6 +137,7 @@ private:
     ParticleSystem particles;
     ReactionSystem reactionSystem;
     ShopManager shopManager;
+    SaveManager saveManager;
     TextureManager textureManager;
     UIManager uiManager;
     AudioManager audioManager;

@@ -26,12 +26,15 @@ struct WaveSpawnContext {
     Enemy::AreaHealCallback onAreaHeal;
     Enemy::TargetQueryCallback getPlayerPos;
     std::function<void()> onBossBurst;
+    Enemy::AreaBuffCallback onAreaBuff = nullptr;
+    Enemy::GravityPullCallback onGravityPull = nullptr;
+    Enemy::LaserStrikeCallback onLaserStrike = nullptr;
 };
 
 class WaveManager {
 public:
     static constexpr int MAX_WAVES = 5;
-    static constexpr int MAX_CHAPTERS = 5;
+    static constexpr int MAX_CHAPTERS = 10;
 
     WaveManager();
 

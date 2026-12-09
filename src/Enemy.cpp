@@ -39,6 +39,10 @@ void Enemy::updateCommonTimers(float dt) {
         vulnerableTimer = std::max(0.0f, vulnerableTimer - dt);
     }
 
+    if (frenzyBuffTimer > 0.0f) {
+        frenzyBuffTimer = std::max(0.0f, frenzyBuffTimer - dt);
+    }
+
     if (corrosionTimer > 0.0f) {
         corrosionTimer = std::max(0.0f, corrosionTimer - dt);
         // Corrosive DoT: 14 dmg/sec (reaction damage so it bypasses Tank armor)
@@ -62,7 +66,9 @@ void Enemy::updateCommonTimers(float dt) {
 }
 
 float Enemy::getEffectiveSpeed() const {
-    return (slowTimer > 0.0f) ? (speed * Constants::STEAM_SLOW_FACTOR) : speed;
+    float spd = (slowTimer > 0.0f) ? (speed * Constants::STEAM_SLOW_FACTOR) : speed;
+    if (frenzyBuffTimer > 0.0f) spd *= 1.35f;
+    return spd;
 }
 
 void Enemy::update(float dt) {
@@ -92,6 +98,11 @@ void Enemy::renderStatusOverlays(SDL_Renderer* renderer) const {
     // Vulnerability debuff aura (+30% damage taken)
     if (vulnerableTimer > 0.0f) {
         RenderUtils::drawCircleOutline(renderer, pos, radius + 10.0f, {220, 120, 255, 255}, 185, 16);
+    }
+
+    // BufferSlime Frenzy aura (+35% speed, 25% DR)
+    if (frenzyBuffTimer > 0.0f) {
+        RenderUtils::drawCircleOutline(renderer, pos, radius + 8.0f, Constants::COLOR_DANGER, 225, 20);
     }
 
     // Corrosion acid bubbles
@@ -138,6 +149,7 @@ bool Enemy::takeDamage(float amount, bool isReactionDamage) {
         return false;
     }
     float mult = (vulnerableTimer > 0.0f) ? 1.30f : 1.0f;
+    if (frenzyBuffTimer > 0.0f) mult *= 0.75f;
     hp -= amount * mult;
     hitFlashTimer = 0.09f;
     if (isReactionDamage) {
@@ -690,20 +702,235 @@ void VoidRift::render(SDL_Renderer* renderer) const {
 }
 
 // ============================================================================
-// BossSlime (2200 Base HP, Phase 1 Sniper + Hazard + Elite Escorts,
-//            Phase 2 Enrage Shield + Ring Barrage + Bull Charge!)
+// 6 Classic Roguelike Archetype Enemies (Ch.3 ~ Ch.8+)
+// ============================================================================
+
+BomberSlime::BomberSlime(Vec2 startPos, HazardSpawnCallback hazardCb)
+    : Enemy(startPos, 18.0f, 62.0f, 62.0f, 16.0f, 200, 8),
+      hazardCallback(std::move(hazardCb)) {}
+
+void BomberSlime::update(float dt) {
+    Enemy::update(dt);
+    if (!alive) return;
+    if (!hasDroppedBomb && Vec2::dist(pos, REACTOR_POS) < 125.0f) {
+        hasDroppedBomb = true;
+        if (hazardCallback) hazardCallback(pos, 72.0f, 1.05f, 22.0f * damageScale);
+    }
+}
+
+bool BomberSlime::takeDamage(float amount, bool isReactionDamage) {
+    bool killed = Enemy::takeDamage(amount, isReactionDamage);
+    if (killed && !hasDroppedBomb && hazardCallback) {
+        hasDroppedBomb = true;
+        hazardCallback(pos, 68.0f, 0.95f, 20.0f * damageScale);
+    }
+    return killed;
+}
+
+void BomberSlime::render(SDL_Renderer* renderer) const {
+    float blink = 0.5f + 0.5f * std::sin(animTimer * 12.0f);
+    SDL_Color fill = (hitFlashTimer > 0.0f) ? Constants::COLOR_WHITE
+                                            : SDL_Color{static_cast<Uint8>(210 + blink * 45), 55, 35, 255};
+    RenderUtils::drawFilledCircle(renderer, pos, radius, fill, 245);
+    RenderUtils::drawCircleOutline(renderer, pos, radius + 3.0f, Constants::COLOR_ELECTRIC, 230, 20);
+    RenderUtils::drawFilledCircle(renderer, pos, 6.0f, Constants::COLOR_ELECTRIC, 245);
+    renderStatusOverlays(renderer);
+}
+
+SniperSlime::SniperSlime(Vec2 startPos, ProjectileSpawnCallback projCb, TargetQueryCallback playerPosCb)
+    : Enemy(startPos, 17.0f, 58.0f, 46.0f, 10.0f, 220, 8),
+      projectileCallback(std::move(projCb)),
+      playerPosCallback(std::move(playerPosCb)) {}
+
+void SniperSlime::update(float dt) {
+    if (!alive) return;
+    updateCommonTimers(dt);
+    if (!alive) return;
+
+    Vec2 target = playerPosCallback ? playerPosCallback() : REACTOR_POS;
+    Vec2 toCore = REACTOR_POS - pos;
+    float distCore = toCore.length();
+
+    if (aimLockTimer > 0.0f) {
+        aimLockTimer -= dt;
+        pos += knockbackVel * dt;
+        if (aimLockTimer <= 0.0f && projectileCallback) {
+            projectileCallback(std::make_unique<Projectile>(
+                pos + lockedDir * (radius + 6.0f), lockedDir, ElementType::WATER, 12.0f * damageScale, 420.0f, true));
+        }
+        return;
+    }
+
+    if (distCore > 330.0f) {
+        vel = toCore.normalized() * getEffectiveSpeed() + knockbackVel;
+    } else {
+        vel = knockbackVel;
+    }
+    pos += vel * dt;
+
+    shotCooldown -= dt;
+    if (shotCooldown <= 0.0f) {
+        shotCooldown = 3.2f;
+        aimLockTimer = 0.85f;
+        lockedDir = (target - pos).normalized();
+        if (lockedDir.lengthSq() < 1e-4f) lockedDir = {1.0f, 0.0f};
+    }
+}
+
+void SniperSlime::render(SDL_Renderer* renderer) const {
+    if (aimLockTimer > 0.0f) {
+        RenderUtils::drawLineThick(renderer, pos, pos + lockedDir * 480.0f, 2.0f, Constants::COLOR_DANGER, 185);
+    }
+    SDL_Color fill = (hitFlashTimer > 0.0f) ? Constants::COLOR_WHITE : SDL_Color{65, 195, 255, 255};
+    RenderUtils::drawFilledCircle(renderer, pos, radius, fill, 240);
+    RenderUtils::drawCircleOutline(renderer, pos, radius + 3.0f, Constants::COLOR_WHITE, 235, 18);
+    RenderUtils::drawFilledCircle(renderer, pos + lockedDir * 8.0f, 4.5f, Constants::COLOR_DANGER, 245);
+    renderStatusOverlays(renderer);
+}
+
+GravitySlime::GravitySlime(Vec2 startPos, GravityPullCallback pullCb)
+    : Enemy(startPos, 23.0f, 115.0f, 42.0f, 14.0f, 250, 8),
+      pullCallback(std::move(pullCb)) {}
+
+void GravitySlime::update(float dt) {
+    Enemy::update(dt);
+    if (!alive) return;
+    pulseCycle += dt;
+    if (pullCallback && std::fmod(pulseCycle, 3.4f) < 1.3f) {
+        pullCallback(pos, 230.0f, 145.0f * dt);
+    }
+}
+
+void GravitySlime::render(SDL_Renderer* renderer) const {
+    bool pulling = std::fmod(pulseCycle, 3.4f) < 1.3f;
+    if (pulling) {
+        float shrink = 1.0f - std::fmod(animTimer * 2.2f, 1.0f);
+        RenderUtils::drawCircleOutline(renderer, pos, 40.0f + 190.0f * shrink, {185, 85, 255, 255}, 145, 32);
+    }
+    SDL_Color fill = (hitFlashTimer > 0.0f) ? Constants::COLOR_WHITE : SDL_Color{120, 45, 200, 255};
+    RenderUtils::drawFilledCircle(renderer, pos, radius, fill, 245);
+    RenderUtils::drawCircleOutline(renderer, pos, radius + 4.0f, {220, 140, 255, 255}, 240, 24);
+    RenderUtils::drawFilledCircle(renderer, pos, 7.0f, {25, 10, 45, 255}, 250);
+    renderStatusOverlays(renderer);
+}
+
+TrailSlime::TrailSlime(Vec2 startPos, HazardSpawnCallback hazardCb)
+    : Enemy(startPos, 17.0f, 76.0f, 58.0f, 13.0f, 210, 8),
+      hazardCallback(std::move(hazardCb)) {}
+
+void TrailSlime::update(float dt) {
+    Enemy::update(dt);
+    if (!alive) return;
+    trailTimer -= dt;
+    if (trailTimer <= 0.0f) {
+        trailTimer = 2.1f;
+        if (hazardCallback) hazardCallback(pos, 46.0f, 1.15f, 15.0f * damageScale);
+    }
+}
+
+void TrailSlime::render(SDL_Renderer* renderer) const {
+    SDL_Color fill = (hitFlashTimer > 0.0f) ? Constants::COLOR_WHITE : SDL_Color{90, 215, 65, 255};
+    RenderUtils::drawFilledCircle(renderer, pos, radius, fill, 240);
+    RenderUtils::drawCircleOutline(renderer, pos, radius + 3.0f, Constants::COLOR_ACID, 235, 20);
+    renderStatusOverlays(renderer);
+}
+
+BufferSlime::BufferSlime(Vec2 startPos, AreaBuffCallback buffCb)
+    : Enemy(startPos, 20.0f, 82.0f, 48.0f, 11.0f, 260, 8),
+      buffCallback(std::move(buffCb)),
+      orbitSign((startPos.x < Constants::CENTER_X) ? 1.0f : -1.0f) {}
+
+void BufferSlime::update(float dt) {
+    if (!alive) return;
+    updateCommonTimers(dt);
+    if (!alive) return;
+
+    Vec2 toCore = REACTOR_POS - pos;
+    float dist = toCore.length();
+    Vec2 dir = toCore.normalized();
+    Vec2 tangent{-dir.y * orbitSign, dir.x * orbitSign};
+    vel = (dist > 295.0f ? dir : tangent * 0.72f) * getEffectiveSpeed() + knockbackVel;
+    pos += vel * dt;
+
+    buffTimer -= dt;
+    if (buffTimer <= 0.0f) {
+        buffTimer = 2.6f;
+        if (buffCallback) buffCallback(pos, 225.0f, 3.2f);
+    }
+}
+
+void BufferSlime::render(SDL_Renderer* renderer) const {
+    float pulse = 0.5f + 0.5f * std::sin(animTimer * 6.0f);
+    SDL_Color fill = (hitFlashTimer > 0.0f) ? Constants::COLOR_WHITE : SDL_Color{235, 65, 95, 255};
+    RenderUtils::drawCircleOutline(renderer, pos, radius + 8.0f + pulse * 5.0f, Constants::COLOR_DANGER, 150, 24);
+    RenderUtils::drawFilledCircle(renderer, pos, radius, fill, 245);
+    RenderUtils::drawCircleOutline(renderer, pos, radius, Constants::COLOR_ELECTRIC, 245, 24);
+    RenderUtils::drawFilledCircle(renderer, pos, 6.5f, Constants::COLOR_ELECTRIC, 245);
+    renderStatusOverlays(renderer);
+}
+
+BlinkSlime::BlinkSlime(Vec2 startPos, ProjectileSpawnCallback projCb, TargetQueryCallback playerPosCb)
+    : Enemy(startPos, 17.0f, 74.0f, 60.0f, 14.0f, 240, 8),
+      projectileCallback(std::move(projCb)),
+      playerPosCallback(std::move(playerPosCb)) {}
+
+void BlinkSlime::update(float dt) {
+    if (!alive) return;
+    updateCommonTimers(dt);
+    if (!alive) return;
+    if (blinkFlash > 0.0f) blinkFlash = std::max(0.0f, blinkFlash - dt);
+
+    Vec2 target = playerPosCallback ? playerPosCallback() : REACTOR_POS;
+    Vec2 toCore = (REACTOR_POS - pos).normalized();
+    vel = toCore * getEffectiveSpeed() + knockbackVel;
+    pos += vel * dt;
+
+    blinkTimer -= dt;
+    if (blinkTimer <= 0.0f) {
+        blinkTimer = 3.4f;
+        blinkFlash = 0.35f;
+        float ang = animTimer * 2.7f;
+        Vec2 dest = target + Vec2{std::cos(ang), std::sin(ang)} * 185.0f;
+        pos.x = std::clamp(dest.x, 70.0f, static_cast<float>(Constants::SCREEN_WIDTH) - 70.0f);
+        pos.y = std::clamp(dest.y, 70.0f, static_cast<float>(Constants::SCREEN_HEIGHT) - 70.0f);
+
+        if (projectileCallback) {
+            Vec2 dir = (target - pos).normalized();
+            float baseA = std::atan2(dir.y, dir.x);
+            for (int k = -1; k <= 1; ++k) {
+                float a = baseA + static_cast<float>(k) * 0.24f;
+                Vec2 d{std::cos(a), std::sin(a)};
+                projectileCallback(std::make_unique<Projectile>(
+                    pos + d * (radius + 5.0f), d, ElementType::ELECTRIC, 9.0f * damageScale, 265.0f, true));
+            }
+        }
+    }
+}
+
+void BlinkSlime::render(SDL_Renderer* renderer) const {
+    SDL_Color fill = (hitFlashTimer > 0.0f || blinkFlash > 0.0f) ? Constants::COLOR_WHITE : SDL_Color{170, 95, 255, 255};
+    RenderUtils::drawFilledCircle(renderer, pos, radius, fill, 235);
+    RenderUtils::drawCircleOutline(renderer, pos, radius + 4.0f, Constants::COLOR_REACTOR, 240, 20);
+    renderStatusOverlays(renderer);
+}
+
+// ============================================================================
+// BossSlime (2200 Base HP, 3-Way Sniper, 3-Beat Tracking Red Circles,
+//            Cross-Laser Sweep, Phase 2 Enrage Shield + 12-Bullet Spiral + Charge!)
 // ============================================================================
 
 BossSlime::BossSlime(Vec2 startPos,
                      MinionSpawnCallback spawnCb,
                      ProjectileSpawnCallback projCb,
                      HazardSpawnCallback hazardCb,
-                     TargetQueryCallback playerPosCb)
+                     TargetQueryCallback playerPosCb,
+                     LaserStrikeCallback laserCb)
     : Enemy(startPos, 50.0f, 2200.0f, 34.0f, 44.0f, 3000, 50),
       minionCallback(std::move(spawnCb)),
       projectileCallback(std::move(projCb)),
       hazardCallback(std::move(hazardCb)),
-      playerPosCallback(std::move(playerPosCb)) {}
+      playerPosCallback(std::move(playerPosCb)),
+      laserCallback(std::move(laserCb)) {}
 
 bool BossSlime::takeDamage(float amount, bool isReactionDamage) {
     float eff = (enrageShieldTimer > 0.0f) ? (amount * 0.35f) : amount;
@@ -800,20 +1027,48 @@ void BossSlime::update(float dt) {
         }
     }
 
-    // 2) Phase 1+2: Boss Telegraphed Ground Hazard Red Circles under Player!
+    // 2) Phase 1+2: 3-Beat Tracking Red Circle Barrage under Player!
     if (hazardCallback) {
-        hazardTimer -= dt;
-        if (hazardTimer <= 0.0f) {
-            hazardTimer = enraged ? 3.1f : 4.4f;
-            hazardCallback(playerPos, 66.0f, 1.25f, 24.0f * damageScale);
-            if (enraged) {
-                Vec2 offset{std::cos(animTimer * 2.3f) * 95.0f, std::sin(animTimer * 2.3f) * 95.0f};
-                hazardCallback(playerPos + offset, 58.0f, 1.30f, 22.0f * damageScale);
+        if (hazardBurstRemaining > 0) {
+            hazardSubTimer -= dt;
+            if (hazardSubTimer <= 0.0f) {
+                hazardSubTimer = 0.55f;
+                --hazardBurstRemaining;
+                hazardCallback(playerPos, enraged ? 68.0f : 62.0f, 1.15f, 24.0f * damageScale);
+            }
+        } else {
+            hazardTimer -= dt;
+            if (hazardTimer <= 0.0f) {
+                hazardTimer = enraged ? 4.4f : 5.6f;
+                hazardBurstRemaining = enraged ? 3 : 2;
+                hazardSubTimer = 0.0f;
             }
         }
     }
 
-    // 3) Phase 1+2: Summon Elite Escorts (ShieldSlime + DasherSlime/SpitterSlime)
+    // 2.5) Telegraphed Cross-Laser Sweep (0.85s red warning cross -> full-screen laser strike!)
+    if (laserCallback) {
+        if (crossLaserTelegraph > 0.0f) {
+            crossLaserTelegraph -= dt;
+            if (crossLaserTelegraph <= 0.0f) {
+                for (int i = 0; i < 2; ++i) {
+                    float a = crossLaserAngle + static_cast<float>(i) * (PI * 0.5f);
+                    Vec2 d{std::cos(a), std::sin(a)};
+                    laserCallback(pos - d * 750.0f, pos + d * 750.0f, 26.0f * damageScale);
+                }
+            }
+        } else {
+            crossLaserCooldown -= dt;
+            if (crossLaserCooldown <= 0.0f) {
+                crossLaserCooldown = enraged ? 5.2f : 7.4f;
+                crossLaserTelegraph = 0.85f;
+                Vec2 toP = (playerPos - pos).normalized();
+                crossLaserAngle = std::atan2(toP.y, toP.x);
+            }
+        }
+    }
+
+    // 3) Phase 1+2: Summon Elite Escorts (ShieldSlime + DasherSlime)
     summonTimer -= dt;
     if (summonTimer <= 0.0f) {
         summonTimer = enraged ? 5.2f : 6.8f;
@@ -830,18 +1085,18 @@ void BossSlime::update(float dt) {
         }
     }
 
-    // 4) Phase 2 Exclusive: 10-Bullet Rotating Ring Barrage + Telegraphed Bull-Charge!
+    // 4) Phase 2 Exclusive: 12-Bullet Rotating Spiral Barrage + Telegraphed Bull-Charge!
     if (enraged) {
         if (projectileCallback) {
             barrageTimer -= dt;
             if (barrageTimer <= 0.0f) {
-                barrageTimer = 3.1f;
-                constexpr int BULLETS = 10;
+                barrageTimer = 2.8f;
+                constexpr int BULLETS = 12;
                 for (int i = 0; i < BULLETS; ++i) {
-                    float angle = animTimer * 1.4f + static_cast<float>(i) * (2.0f * PI / BULLETS);
+                    float angle = animTimer * 1.6f + static_cast<float>(i) * (2.0f * PI / BULLETS);
                     Vec2 bDir{std::cos(angle), std::sin(angle)};
                     projectileCallback(std::make_unique<Projectile>(
-                        pos + bDir * (radius + 8.0f), bDir, ElementType::FIRE, 10.0f * damageScale, 235.0f, true));
+                        pos + bDir * (radius + 8.0f), bDir, ElementType::FIRE, 10.5f * damageScale, 250.0f, true));
                 }
             }
         }
@@ -864,6 +1119,13 @@ void BossSlime::render(SDL_Renderer* renderer) const {
     if (chargeWindupTimer > 0.0f) {
         RenderUtils::drawLineThick(renderer, pos, pos + chargeDir * 195.0f, 4.0f, Constants::COLOR_DANGER, 185);
         RenderUtils::drawCircleOutline(renderer, pos, radius + 20.0f, Constants::COLOR_ELECTRIC, 245, 32);
+    }
+    if (crossLaserTelegraph > 0.0f) {
+        for (int i = 0; i < 2; ++i) {
+            float a = crossLaserAngle + static_cast<float>(i) * (PI * 0.5f);
+            Vec2 d{std::cos(a), std::sin(a)};
+            RenderUtils::drawLineThick(renderer, pos - d * 750.0f, pos + d * 750.0f, 3.0f, Constants::COLOR_DANGER, 195);
+        }
     }
 
     std::vector<Vec2> oct;

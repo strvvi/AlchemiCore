@@ -640,6 +640,41 @@ void CoopManager::updateHost(float dt, const Uint8* keyState, Vec2 p1MousePos, b
             waveManager.notifyBossBurst(6.0f);
             audio.playSfx("combust");
             recordNetSfx(NET_SFX_COMBUST);
+        },
+        [this](Vec2 center, float radius, float duration) {
+            for (auto& ally : enemies) {
+                if (!ally || !ally->isAlive() || ally->isRift()) continue;
+                float r = radius + ally->getRadius();
+                if (Vec2::distSq(center, ally->getPos()) <= r * r) {
+                    ally->applyFrenzyBuff(duration);
+                }
+            }
+            particles.spawnShockwave(center, radius * 0.55f, Constants::COLOR_DANGER, Constants::COLOR_ELECTRIC, 0.30f);
+        },
+        [this](Vec2 center, float radius, float pullForce) {
+            for (CoopFighterState* fp : {&p1, &p2}) {
+                if (fp->downTimer > 0.0f) continue;
+                Vec2 toCenter = center - fp->hero.getPos();
+                float d = toCenter.length();
+                if (d > 18.0f && d <= radius) {
+                    fp->hero.teleportClamped(fp->hero.getPos() + (toCenter * (1.0f / d)) * pullForce);
+                }
+            }
+        },
+        [this, &audio](Vec2 lp1, Vec2 lp2, float damage) {
+            particles.spawnLaserBeam(lp1, lp2, Constants::COLOR_DANGER, 0.34f);
+            audio.playSfx("electro");
+            recordNetSfx(NET_SFX_ELECTRO);
+            Vec2 seg = lp2 - lp1;
+            float segLenSq = std::max(1.0f, seg.lengthSq());
+            for (CoopFighterState* fp : {&p1, &p2}) {
+                if (fp->downTimer > 0.0f) continue;
+                float t = std::clamp(((fp->hero.getPos().x - lp1.x) * seg.x + (fp->hero.getPos().y - lp1.y) * seg.y) / segLenSq, 0.0f, 1.0f);
+                Vec2 closest{lp1.x + seg.x * t, lp1.y + seg.y * t};
+                if (Vec2::dist(fp->hero.getPos(), closest) <= 22.0f) {
+                    applyPlayerHit(*fp, damage, audio);
+                }
+            }
         }
     };
     waveManager.update(dt, enemies, pendingEnemies, ctx);
@@ -1290,7 +1325,7 @@ void CoopManager::renderPhaseOverlay(SDL_Renderer* renderer, const TextureManage
         SDL_Color col = won ? Constants::COLOR_ACID : Constants::COLOR_DANGER;
         SDL_Rect box{Constants::SCREEN_WIDTH / 2 - 390, 150, 780, 340};
         ui.drawPublicPanel(renderer, box, col, false, 240);
-        ui.drawPublicText(renderer, won ? "★ 雙人合作全五章完全破關！大勝利 ★" : "反應爐失守或全隊倒地｜合作挑戰失敗",
+        ui.drawPublicText(renderer, won ? "★ 雙人合作全十章完全破關！大勝利 ★" : "反應爐失守或全隊倒地｜合作挑戰失敗",
                           Constants::SCREEN_WIDTH / 2, 188, col, 3, true);
         ui.drawPublicText(renderer, "團隊最終分數：" + std::to_string(score) + "  ｜  最高合體 COMBO：x" + std::to_string(displayMaxCombo),
                           Constants::SCREEN_WIDTH / 2, 278, Constants::COLOR_WHITE, 2, true);
