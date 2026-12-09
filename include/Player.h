@@ -1,6 +1,7 @@
 #pragma once
 
 #include "CharacterProfile.h"
+#include "CosmeticCatalog.h"
 #include "ElementType.h"
 #include "GameObject.h"
 #include "Projectile.h"
@@ -25,6 +26,13 @@ public:
     void renderWithSprite(SDL_Renderer* renderer, const TextureManager& textures, Vec2 aimTarget) const;
 
     void setCharacter(CharacterId id);
+    void setSkin(int id) { skinId = id; }
+    int getSkinId() const { return skinId; }
+    std::string getSkinSpriteKey() const { return Cosmetics::getSkinSpriteKey(profile.id, skinId); }
+
+    void triggerEmote(int emoteId, float duration = 2.6f) { emoteBubble.trigger(emoteId, duration); }
+    const ActiveEmoteBubble& getEmoteBubble() const { return emoteBubble; }
+    void clearEmote() { emoteBubble.clear(); }
     void setMoveInput(Vec2 inputDir);
     void setAimTarget(Vec2 worldTarget);
     void setElement(ElementType elem);
@@ -99,6 +107,8 @@ private:
     void renderAimAssist(SDL_Renderer* renderer, Vec2 aimTarget) const;
 
     CharacterProfile profile;
+    int skinId = 0;
+    ActiveEmoteBubble emoteBubble;
     ElementType currentElement = ElementType::FIRE;
     Vec2 moveInput{0.0f, 0.0f};
     Vec2 aimDir{0.0f, -1.0f};

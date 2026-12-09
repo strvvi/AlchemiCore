@@ -355,8 +355,17 @@ void GameEngine::startCoopMatch() {
     clientQueuedInput = NetInputPacket{};
     SDL_StopTextInput();
     coopManager.startCoopRun(coopP1Char, coopP2Char, coopIsHost, hardMode);
+    coopManager.setPlayerSkins(saveManager.getEquippedSkin(coopP1Char),
+                               saveManager.getEquippedSkin(coopP2Char));
     state = GameState::COOP_PLAYING;
     syncBgm();
+}
+
+void GameEngine::openCosmeticShop(GameState returnTo) {
+    cosmeticReturnState = returnTo;
+    cosmeticStatusMsg.clear();
+    state = GameState::COSMETIC_SHOP;
+    audioManager.playSfx("buy");
 }
 
 void GameEngine::setDuelMode(DuelMode mode) {
@@ -388,6 +397,8 @@ void GameEngine::startDuelMatch() {
     clientQueuedInput = NetInputPacket{};
     SDL_StopTextInput();
     duelManager.startMatch(duelP1Char, duelP2Char, duelMode);
+    duelManager.setPlayerSkins(saveManager.getEquippedSkin(duelP1Char),
+                               saveManager.getEquippedSkin(duelP2Char));
     state = GameState::DUEL_PLAYING;
     syncBgm();
 }
@@ -398,6 +409,7 @@ void GameEngine::startNewRun(CharacterId charId, int chapterNum) {
     selectedCharacter = charId;
     selectedWorldChapter = std::clamp(chapterNum, 1, WaveManager::MAX_CHAPTERS);
     player.setCharacter(charId);
+    player.setSkin(saveManager.getEquippedSkin(charId));
     resetGame(); // Every chapter starts fresh with 0 equipment & 0 combat gold!
     waveManager.startChapter(selectedWorldChapter);
     state = GameState::PLAYING;
@@ -416,7 +428,8 @@ void GameEngine::triggerCharacterSkill() {
     ultCutIn.active = true;
     ultCutIn.maxDuration = 0.72f;
     ultCutIn.timer = ultCutIn.maxDuration;
-    ultCutIn.spriteKey = prof.spriteKey;
+    std::string skinKey = player.getSkinSpriteKey();
+    ultCutIn.spriteKey = textureManager.has(skinKey) ? skinKey : prof.spriteKey;
     ultCutIn.charName = prof.name;
     ultCutIn.skillLine = prof.skillDesc;
     ultCutIn.accentColor = prof.accentColor;
@@ -855,6 +868,7 @@ int GameEngine::run() {
             if (i % 45 == 0) player.cycleElement(1);
             if (i == 60) player.tryDash();
             if (i == 90) triggerCharacterSkill();
+            if (i == 130) player.triggerEmote(saveManager.getEquippedEmote(0));
             if (i % 15 == 0) fireSingleShot(); // Semi-auto click simulation
 
             update(Constants::FIXED_DT);
@@ -862,6 +876,22 @@ int GameEngine::run() {
             if (i == 104) saveScreenshotIfRequested("ui_cutin.png");
             if (i == 145) saveScreenshotIfRequested("ui_gameplay.png");
             ++frameCount;
+        }
+        // Capture Cosmetic Shop (Skins + Emotes) & Character Select screenshots for visual verification!
+        if (!config.captureDir.empty()) {
+            state = GameState::CHAR_SELECT;
+            render();
+            saveScreenshotIfRequested("ui_char_select.png");
+
+            cosmeticTab = 0;
+            cosmeticSkinChar = CharacterId::USAGI;
+            state = GameState::COSMETIC_SHOP;
+            render();
+            saveScreenshotIfRequested("ui_cosmetic_skins.png");
+
+            cosmeticTab = 1;
+            render();
+            saveScreenshotIfRequested("ui_cosmetic_emotes.png");
         }
         const auto& rs = reactionSystem.getStats();
         std::cout << "[SmokeTest] Passed | Frames=" << frameCount
@@ -937,7 +967,9 @@ void GameEngine::handleEvents() {
             mouseLogicalPos = {static_cast<float>(event.button.x), static_cast<float>(event.button.y)};
             if (event.button.button == SDL_BUTTON_LEFT) {
                 if (state == GameState::MENU) {
-                    if (uiManager.hitTestStartButton(mouseLogicalPos)) {
+                    if (uiManager.hitTestMenuCosmeticButton(mouseLogicalPos)) {
+                        openCosmeticShop(GameState::MENU);
+                    } else if (uiManager.hitTestStartButton(mouseLogicalPos)) {
                         state = GameState::CHAR_SELECT;
                     } else if (uiManager.hitTestCoopModeButton(mouseLogicalPos)) {
                         enterCoopSelect(true);
@@ -1061,18 +1093,30 @@ void GameEngine::handleEvents() {
                         state = GameState::CHAR_SELECT;
                     }
                 } else if (state == GameState::CHAR_SELECT) {
-                    int card = uiManager.hitTestCharacterCard(mouseLogicalPos);
-                    if (card >= 0 && card <= 3) {
-                        selectedCharacter = static_cast<CharacterId>(card);
-                        selectedWorldChapter = std::clamp(selectedWorldChapter, 1, saveManager.getMaxUnlockedChapter());
-                        state = GameState::WORLD_MAP;
+                    int skinDelta = 0;
+                    int arrowChar = uiManager.hitTestCharacterSkinArrow(mouseLogicalPos, skinDelta);
+                    if (uiManager.hitTestCharSelectCosmeticButton(mouseLogicalPos)) {
+                        openCosmeticShop(GameState::CHAR_SELECT);
+                    } else if (arrowChar >= 0 && arrowChar <= 3) {
+                        saveManager.cycleOwnedSkin(static_cast<CharacterId>(arrowChar), skinDelta);
+                        if (!config.smokeTest) saveManager.save();
                         audioManager.playSfx("buy");
+                    } else {
+                        int card = uiManager.hitTestCharacterCard(mouseLogicalPos);
+                        if (card >= 0 && card <= 3) {
+                            selectedCharacter = static_cast<CharacterId>(card);
+                            selectedWorldChapter = std::clamp(selectedWorldChapter, 1, saveManager.getMaxUnlockedChapter());
+                            state = GameState::WORLD_MAP;
+                            audioManager.playSfx("buy");
+                        }
                     }
                 } else if (state == GameState::WORLD_MAP) {
                     int node = uiManager.hitTestWorldMapNode(mouseLogicalPos);
                     if (uiManager.hitTestWorldMapCharButton(mouseLogicalPos)) {
                         state = GameState::CHAR_SELECT;
                         audioManager.playSfx("buy");
+                    } else if (uiManager.hitTestWorldMapCosmeticButton(mouseLogicalPos)) {
+                        openCosmeticShop(GameState::WORLD_MAP);
                     } else if (node >= 1 && node <= WaveManager::MAX_CHAPTERS) {
                         if (node == selectedWorldChapter && saveManager.isChapterUnlocked(node)) {
                             startNewRun(selectedCharacter, node);
@@ -1085,6 +1129,53 @@ void GameEngine::handleEvents() {
                             startNewRun(selectedCharacter, selectedWorldChapter);
                         } else {
                             audioManager.playSfx("hit");
+                        }
+                    }
+                } else if (state == GameState::COSMETIC_SHOP) {
+                    if (uiManager.hitTestCosmeticBackButton(mouseLogicalPos)) {
+                        state = cosmeticReturnState;
+                        audioManager.playSfx("buy");
+                    } else if (int tab = uiManager.hitTestCosmeticTab(mouseLogicalPos); tab >= 0) {
+                        cosmeticTab = tab;
+                        cosmeticStatusMsg.clear();
+                        audioManager.playSfx("buy");
+                    } else if (cosmeticTab == 0) {
+                        int cTab = uiManager.hitTestCosmeticCharTab(mouseLogicalPos);
+                        if (cTab >= 0 && cTab <= 3) {
+                            cosmeticSkinChar = static_cast<CharacterId>(cTab);
+                            cosmeticStatusMsg.clear();
+                            audioManager.playSfx("buy");
+                        } else {
+                            const auto& skins = Cosmetics::getSkinsForCharacter(cosmeticSkinChar);
+                            int cardIdx = uiManager.hitTestCosmeticSkinCard(mouseLogicalPos, static_cast<int>(skins.size()));
+                            if (cardIdx >= 0) {
+                                bool ok = saveManager.buySkin(cosmeticSkinChar, skins[static_cast<size_t>(cardIdx)].skinId, cosmeticStatusMsg);
+                                if (ok && !config.smokeTest) saveManager.save();
+                                audioManager.playSfx(ok ? "buy" : "hit");
+                            }
+                        }
+                    } else {
+                        int slotIdx = uiManager.hitTestCosmeticEmoteSlot(mouseLogicalPos);
+                        int emIdx = uiManager.hitTestCosmeticEmoteCard(mouseLogicalPos);
+                        if (slotIdx >= 0) {
+                            cosmeticEmoteSlot = slotIdx;
+                            cosmeticStatusMsg = "已選擇按鍵 [" + std::to_string(5 + slotIdx) + "]，點擊下方表情即可裝備！";
+                            audioManager.playSfx("buy");
+                        } else if (emIdx >= 0) {
+                            if (saveManager.isEmoteUnlocked(emIdx)) {
+                                saveManager.equipEmoteToSlot(cosmeticEmoteSlot, emIdx);
+                                cosmeticStatusMsg = "已將「" + std::string(Cosmetics::getEmoteInfo(emIdx).name) +
+                                                    "」裝備至按鍵 [" + std::to_string(5 + cosmeticEmoteSlot) + "]！";
+                                if (!config.smokeTest) saveManager.save();
+                                audioManager.playSfx("buy");
+                            } else {
+                                bool ok = saveManager.buyEmote(emIdx, cosmeticStatusMsg);
+                                if (ok) {
+                                    saveManager.equipEmoteToSlot(cosmeticEmoteSlot, emIdx);
+                                    if (!config.smokeTest) saveManager.save();
+                                }
+                                audioManager.playSfx(ok ? "buy" : "hit");
+                            }
                         }
                     }
                 } else if (state == GameState::SHOP) {
@@ -1158,6 +1249,7 @@ void GameEngine::handleEvents() {
             }
             if (state == GameState::MENU) {
                 if (key == SDLK_SPACE || key == SDLK_RETURN) state = GameState::CHAR_SELECT;
+                else if (key == SDLK_t) openCosmeticShop(GameState::MENU);
                 else if (key == SDLK_c) { enterCoopSelect(true); audioManager.playSfx("buy"); }
                 else if (key == SDLK_v) { state = GameState::DUEL_SELECT; audioManager.playSfx("buy"); }
                 else if (key == SDLK_h) state = GameState::HOW_TO_PLAY;
@@ -1212,7 +1304,11 @@ void GameEngine::handleEvents() {
                 } else if (key == SDLK_m) {
                     audioManager.toggleMute();
                 } else if (coopIsHost) {
-                    coopManager.handleHostKeyDown(key, audioManager);
+                    if (key >= SDLK_5 && key <= SDLK_8) {
+                        coopManager.triggerPlayerEmote(0, saveManager.getEquippedEmote(key - SDLK_5), audioManager);
+                    } else {
+                        coopManager.handleHostKeyDown(key, audioManager);
+                    }
                 } else {
                     if (key == SDLK_b || key == SDLK_TAB) {
                         coopManager.toggleClientShop();
@@ -1234,6 +1330,11 @@ void GameEngine::handleEvents() {
                         else if (key == SDLK_2) clientQueuedInput.setElement = static_cast<uint8_t>(ElementType::WATER);
                         else if (key == SDLK_3) clientQueuedInput.setElement = static_cast<uint8_t>(ElementType::ELECTRIC);
                         else if (key == SDLK_4) clientQueuedInput.setElement = static_cast<uint8_t>(ElementType::ACID);
+                        else if (key >= SDLK_5 && key <= SDLK_8) {
+                            int emId = saveManager.getEquippedEmote(key - SDLK_5);
+                            clientQueuedInput.emoteId = static_cast<uint8_t>(emId + 1);
+                            audioManager.playSfx("buy");
+                        }
                         else if (key == SDLK_SPACE || key == SDLK_LSHIFT) clientQueuedInput.actionMask |= NET_ACT_DASH;
                         else if (key == SDLK_e) clientQueuedInput.actionMask |= NET_ACT_ULT;
                         else if (key == SDLK_q) clientQueuedInput.actionMask |= NET_ACT_STASIS;
@@ -2058,8 +2159,10 @@ void GameEngine::render() {
         if (pu && pu->isAlive()) pu->render(renderer);
     }
     if (state != GameState::MENU && state != GameState::HOW_TO_PLAY &&
-        state != GameState::CHAR_SELECT && state != GameState::WORLD_MAP) {
+        state != GameState::CHAR_SELECT && state != GameState::WORLD_MAP &&
+        state != GameState::COSMETIC_SHOP) {
         player.renderWithSprite(renderer, textureManager, mouseLogicalPos);
+        uiManager.renderEmoteBubble(renderer, textureManager, player.getPos(), player.getEmoteBubble());
     }
     particles.renderOverlayEffects(renderer);
     uiManager.renderFloatingTexts(renderer, particles);
@@ -2067,14 +2170,18 @@ void GameEngine::render() {
     SDL_RenderSetViewport(renderer, nullptr);
 
     if (state == GameState::MENU) {
-        uiManager.renderMenu(renderer, textureManager, mouseLogicalPos, highScore, hardMode, autoFireMode, audioManager.isMuted(), elapsedTime);
+        uiManager.renderMenu(renderer, textureManager, saveManager, mouseLogicalPos, highScore, hardMode, autoFireMode, audioManager.isMuted(), elapsedTime);
     } else if (state == GameState::HOW_TO_PLAY) {
         uiManager.renderHowToPlay(renderer, textureManager, mouseLogicalPos, elapsedTime);
     } else if (state == GameState::CHAR_SELECT) {
-        uiManager.renderCharacterSelect(renderer, textureManager, mouseLogicalPos, elapsedTime);
+        uiManager.renderCharacterSelect(renderer, textureManager, saveManager, mouseLogicalPos, elapsedTime);
     } else if (state == GameState::WORLD_MAP) {
         uiManager.renderWorldMap(renderer, textureManager, saveManager, selectedCharacter,
                                  selectedWorldChapter, hardMode, mouseLogicalPos, elapsedTime);
+    } else if (state == GameState::COSMETIC_SHOP) {
+        uiManager.renderCosmeticShop(renderer, textureManager, saveManager,
+                                     cosmeticTab, cosmeticSkinChar, cosmeticEmoteSlot,
+                                     cosmeticStatusMsg, mouseLogicalPos, elapsedTime);
     } else {
         uiManager.renderEdgeWarnings(renderer, enemies, elapsedTime);
         uiManager.renderHUD(renderer, reactor, player, waveManager, reactionSystem, shopManager, enemies, textureManager,

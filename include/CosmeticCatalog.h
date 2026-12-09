@@ -1,0 +1,133 @@
+#pragma once
+
+#include "CharacterProfile.h"
+#include "ElementType.h"
+
+#include <SDL.h>
+#include <string>
+#include <vector>
+
+struct SkinInfo {
+    CharacterId charId = CharacterId::CHIIKAWA;
+    int skinId = 0;                 // 0 = Default free skin, 1..5 = Shop skins
+    const char* spriteKey = "";     // TextureManager key (e.g. "usagi_skin1")
+    const char* filename = "";      // Relative to assets/sprites/ (e.g. "skins/usagi_skin1.png")
+    const char* name = "";          // Display name in Traditional Chinese
+    int price = 0;                  // Price in permanent Star Coins (★G)
+    SDL_Color badgeColor{255, 215, 75, 255};
+};
+
+struct EmoteInfo {
+    int emoteId = 0;                // 0..7
+    const char* spriteKey = "";     // TextureManager key (e.g. "emote_0")
+    const char* filename = "";      // Relative to assets/sprites/ (e.g. "emotes/emote_0.png")
+    const char* name = "";          // Shop name
+    const char* bubbleText = "";    // Fallback speech bubble text when PNG art not yet added
+    int price = 0;                  // 0 = Free starter emote
+    SDL_Color accentColor{255, 215, 75, 255};
+};
+
+struct ActiveEmoteBubble {
+    int emoteId = -1;
+    float timer = 0.0f;
+    float maxDuration = 2.6f;
+
+    bool active() const { return emoteId >= 0 && timer > 0.0f; }
+    void trigger(int id, float duration = 2.6f) {
+        emoteId = id;
+        timer = duration;
+        maxDuration = duration;
+    }
+    void update(float dt) {
+        if (timer > 0.0f) {
+            timer -= dt;
+            if (timer <= 0.0f) {
+                timer = 0.0f;
+                emoteId = -1;
+            }
+        }
+    }
+    void clear() {
+        emoteId = -1;
+        timer = 0.0f;
+    }
+};
+
+namespace Cosmetics {
+
+static constexpr int MAX_SKINS_PER_CHAR = 6; // 0 (default) + up to 5 purchasable skins
+static constexpr int TOTAL_EMOTES = 8;
+static constexpr int EMOTE_SLOTS = 4;        // Hotkeys 5 / 6 / 7 / 8
+
+inline const std::vector<SkinInfo>& getSkinsForCharacter(CharacterId id) {
+    static const std::vector<SkinInfo> chiikawaSkins = {
+        {CharacterId::CHIIKAWA, 0, "chiikawa",       "char_chiikawa.png",        "經典吉伊",   0,   {255, 140, 175, 255}},
+        {CharacterId::CHIIKAWA, 1, "chiikawa_skin1", "skins/chiikawa_skin1.png", "造型欄位 1", 100, {255, 175, 200, 255}},
+        {CharacterId::CHIIKAWA, 2, "chiikawa_skin2", "skins/chiikawa_skin2.png", "造型欄位 2", 140, {255, 215, 120, 255}},
+        {CharacterId::CHIIKAWA, 3, "chiikawa_skin3", "skins/chiikawa_skin3.png", "造型欄位 3", 180, {150, 220, 255, 255}},
+    };
+    static const std::vector<SkinInfo> hachiwareSkins = {
+        {CharacterId::HACHIWARE, 0, "hachiware",       "char_hachiware.png",        "經典小八",   0,   {95, 185, 255, 255}},
+        {CharacterId::HACHIWARE, 1, "hachiware_skin1", "skins/hachiware_skin1.png", "造型欄位 1", 100, {130, 210, 255, 255}},
+        {CharacterId::HACHIWARE, 2, "hachiware_skin2", "skins/hachiware_skin2.png", "造型欄位 2", 140, {255, 185, 110, 255}},
+        {CharacterId::HACHIWARE, 3, "hachiware_skin3", "skins/hachiware_skin3.png", "造型欄位 3", 180, {180, 155, 255, 255}},
+    };
+    static const std::vector<SkinInfo> usagiSkins = {
+        {CharacterId::USAGI, 0, "usagi",       "char_usagi.png",        "經典烏薩奇", 0,   {255, 205, 55, 255}},
+        {CharacterId::USAGI, 1, "usagi_skin1", "skins/usagi_skin1.png", "藍帽披風",   100, {145, 195, 255, 255}},
+        {CharacterId::USAGI, 2, "usagi_skin2", "skins/usagi_skin2.png", "垂耳烏薩奇", 120, {255, 225, 145, 255}},
+        {CharacterId::USAGI, 3, "usagi_skin3", "skins/usagi_skin3.png", "聖誕烏薩奇", 150, {255, 95, 95, 255}},
+        {CharacterId::USAGI, 4, "usagi_skin4", "skins/usagi_skin4.png", "大蔥烏薩奇", 180, {110, 235, 130, 255}},
+        {CharacterId::USAGI, 5, "usagi_skin5", "skins/usagi_skin5.png", "魔法烏薩奇", 220, {255, 200, 75, 255}},
+    };
+    static const std::vector<SkinInfo> momongaSkins = {
+        {CharacterId::MOMONGA, 0, "momonga",       "char_momonga.png",        "經典小桃",   0,   {155, 225, 255, 255}},
+        {CharacterId::MOMONGA, 1, "momonga_skin1", "skins/momonga_skin1.png", "造型欄位 1", 100, {255, 165, 210, 255}},
+        {CharacterId::MOMONGA, 2, "momonga_skin2", "skins/momonga_skin2.png", "造型欄位 2", 140, {180, 240, 255, 255}},
+        {CharacterId::MOMONGA, 3, "momonga_skin3", "skins/momonga_skin3.png", "造型欄位 3", 180, {255, 215, 115, 255}},
+    };
+
+    switch (id) {
+        case CharacterId::CHIIKAWA:  return chiikawaSkins;
+        case CharacterId::HACHIWARE: return hachiwareSkins;
+        case CharacterId::USAGI:     return usagiSkins;
+        case CharacterId::MOMONGA:
+        default:                     return momongaSkins;
+    }
+}
+
+inline const SkinInfo& getSkinInfo(CharacterId id, int skinId) {
+    const auto& list = getSkinsForCharacter(id);
+    if (skinId >= 0 && skinId < static_cast<int>(list.size())) {
+        return list[static_cast<size_t>(skinId)];
+    }
+    return list[0];
+}
+
+inline std::string getSkinSpriteKey(CharacterId id, int skinId) {
+    return getSkinInfo(id, skinId).spriteKey;
+}
+
+inline const std::vector<EmoteInfo>& getAllEmotes() {
+    static const std::vector<EmoteInfo> emotes = {
+        {0, "emote_0", "emotes/emote_0.png", "呀哈！",   "呀哈！",   0,   {255, 215, 65, 255}},
+        {1, "emote_1", "emotes/emote_1.png", "讚啦！",   "讚啦！",   0,   {0, 229, 255, 255}},
+        {2, "emote_2", "emotes/emote_2.png", "嗚嗚...",  "嗚嗚...",  0,   {120, 185, 255, 255}},
+        {3, "emote_3", "emotes/emote_3.png", "加油！",   "加油！",   0,   {255, 130, 175, 255}},
+        {4, "emote_4", "emotes/emote_4.png", "震驚！",   "震驚！",   60,  {255, 165, 65, 255}},
+        {5, "emote_5", "emotes/emote_5.png", "笑死XD",   "笑死XD",   80,  {125, 240, 120, 255}},
+        {6, "emote_6", "emotes/emote_6.png", "快救我！", "快救我！", 90,  {255, 95, 115, 255}},
+        {7, "emote_7", "emotes/emote_7.png", "穩贏啦！", "穩贏啦！", 120, {215, 150, 255, 255}},
+    };
+    return emotes;
+}
+
+inline const EmoteInfo& getEmoteInfo(int emoteId) {
+    const auto& list = getAllEmotes();
+    if (emoteId >= 0 && emoteId < static_cast<int>(list.size())) {
+        return list[static_cast<size_t>(emoteId)];
+    }
+    return list[0];
+}
+
+} // namespace Cosmetics

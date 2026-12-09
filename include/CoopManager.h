@@ -48,6 +48,8 @@ public:
     CoopManager();
 
     void startCoopRun(CharacterId p1Char, CharacterId p2Char, bool hostAuthority, bool hardModeEnabled);
+    void setPlayerSkins(int p1Skin, int p2Skin) { p1.hero.setSkin(p1Skin); p2.hero.setSkin(p2Skin); }
+    void triggerPlayerEmote(int playerIndex, int emoteId, AudioManager& audio);
 
     // Host input handlers (P1 local mouse+keyboard + P2 remote packets)
     void handleHostKeyDown(SDL_Keycode key, AudioManager& audio);

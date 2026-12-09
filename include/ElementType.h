@@ -16,6 +16,7 @@ enum class GameState {
     HOW_TO_PLAY,
     CHAR_SELECT,
     WORLD_MAP,
+    COSMETIC_SHOP,
     PLAYING,
     SHOP,
     CHAPTER_CLEAR,

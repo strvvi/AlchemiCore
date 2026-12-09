@@ -58,6 +58,7 @@ private:
     void startCoopMatch();
     void resetGame();
     void openShop(bool isBetweenWaves);
+    void openCosmeticShop(GameState returnTo);
     void closeShop();
     void buyOrSellShopItem(int slotIndex);
     void buyClutchItem(int clutchIndex);
@@ -128,6 +129,11 @@ private:
 
     // Shop state
     bool shopBetweenWaves = false;
+    GameState cosmeticReturnState = GameState::MENU;
+    int cosmeticTab = 0; // 0 = Skins, 1 = Emotes
+    CharacterId cosmeticSkinChar = CharacterId::USAGI;
+    int cosmeticEmoteSlot = 0; // 0..3 -> keys 5..8
+    std::string cosmeticStatusMsg;
     bool shopSellMode = false;
     std::string shopStatusMsg;
 

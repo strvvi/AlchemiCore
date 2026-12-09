@@ -429,7 +429,7 @@ void UIManager::renderHUD(SDL_Renderer* renderer,
     SDL_Rect topLeftCard{16, 12, 326, hasStatus ? 116 : 94};
     drawPanel(renderer, topLeftCard, prof.accentColor, false, 195);
 
-    textures.drawSprite(renderer, prof.spriteKey, {48.0f, 54.0f}, 50.0f, 50.0f, 0.0, false, 255);
+    textures.drawCharacterSprite(renderer, prof.id, player.getSkinId(), {48.0f, 54.0f}, 50.0f, 50.0f, 0.0, false, 255);
 
     const int barX = 82;
     const int barW = 244;
@@ -654,10 +654,55 @@ void UIManager::renderHUD(SDL_Renderer* renderer,
     }
 
     drawText(renderer,
-             muted ? "[M 音樂:關]  水+雷:感電  火+酸:爆燃  水+火:蒸氣  雷+火:雷射  水+酸:腐蝕  雷+酸:電解"
-                   : "[M 音樂:開]  水+雷:感電  火+酸:爆燃  水+火:蒸氣  雷+火:雷射  水+酸:腐蝕  雷+酸:電解",
+             muted ? "[M 音樂:關] [5~8 表情]  水+雷:感電  火+酸:爆燃  水+火:蒸氣  雷+火:雷射  水+酸:腐蝕  雷+酸:電解"
+                   : "[M 音樂:開] [5~8 表情]  水+雷:感電  火+酸:爆燃  水+火:蒸氣  雷+火:雷射  水+酸:腐蝕  雷+酸:電解",
              Constants::SCREEN_WIDTH / 2, Constants::SCREEN_HEIGHT - 26,
              Constants::COLOR_TEXT_DIM, 1, true);
+}
+
+void UIManager::renderEmoteBubble(SDL_Renderer* renderer,
+                                  const TextureManager& textures,
+                                  Vec2 anchorPos,
+                                  const ActiveEmoteBubble& bubble) const {
+    if (!bubble.active()) return;
+    const EmoteInfo& em = Cosmetics::getEmoteInfo(bubble.emoteId);
+
+    float elapsed = bubble.maxDuration - bubble.timer;
+    float popScale = (elapsed < 0.16f) ? (0.55f + 0.55f * (elapsed / 0.16f)) : 1.0f;
+    if (elapsed >= 0.16f && elapsed < 0.24f) {
+        popScale = 1.10f - 0.10f * ((elapsed - 0.16f) / 0.08f);
+    }
+    float fade = (bubble.timer < 0.35f) ? std::clamp(bubble.timer / 0.35f, 0.0f, 1.0f) : 1.0f;
+    float floatY = std::sin(elapsed * 5.0f) * 3.0f;
+    Uint8 alpha = static_cast<Uint8>(245.0f * fade);
+
+    const bool hasImg = textures.has(em.spriteKey);
+    int bw = static_cast<int>((hasImg ? 82.0f : 112.0f) * popScale);
+    int bh = static_cast<int>((hasImg ? 74.0f : 42.0f) * popScale);
+    int bx = static_cast<int>(anchorPos.x) - bw / 2;
+    int by = static_cast<int>(anchorPos.y - 54.0f + floatY) - bh;
+
+    SDL_Rect rect{bx, by, bw, bh};
+    SDL_SetRenderDrawColor(renderer, 18, 24, 38, static_cast<Uint8>(230.0f * fade));
+    SDL_RenderFillRect(renderer, &rect);
+    SDL_SetRenderDrawColor(renderer, em.accentColor.r, em.accentColor.g, em.accentColor.b, alpha);
+    SDL_RenderDrawRect(renderer, &rect);
+    SDL_Rect inner{bx + 1, by + 1, std::max(0, bw - 2), std::max(0, bh - 2)};
+    SDL_RenderDrawRect(renderer, &inner);
+
+    // Little speech tail pointing down toward hero
+    Vec2 tailCenter{anchorPos.x, static_cast<float>(by + bh + 3)};
+    RenderUtils::drawFilledCircle(renderer, tailCenter, 4.0f * popScale, em.accentColor, alpha);
+
+    if (hasImg) {
+        textures.drawSprite(renderer, em.spriteKey,
+                            {static_cast<float>(bx + bw / 2), static_cast<float>(by + bh / 2)},
+                            static_cast<float>(bw - 12), static_cast<float>(bh - 12), 0.0, false, alpha);
+    } else {
+        SDL_Color txtCol = em.accentColor;
+        txtCol.a = alpha;
+        drawText(renderer, em.bubbleText, bx + bw / 2, by + bh / 2 - 10, txtCol, 1, true, true);
+    }
 }
 
 SDL_Rect UIManager::getStartButtonRect() const {
@@ -708,6 +753,7 @@ bool UIManager::hitTestHelpStartButton(Vec2 mousePos) const { return pointInRect
 
 void UIManager::renderMenu(SDL_Renderer* renderer,
                            const TextureManager& textures,
+                           const SaveManager& save,
                            Vec2 mousePos,
                            int highScore,
                            bool hardMode,
@@ -720,6 +766,12 @@ void UIManager::renderMenu(SDL_Renderer* renderer,
     SDL_Rect heroCard{Constants::SCREEN_WIDTH / 2 - 470, 56, 940, 456};
     drawPanel(renderer, heroCard, Constants::COLOR_REACTOR, false, 205);
 
+    // Top-right Star-Coin Cosmetic & Emote Shop Button inside Menu
+    SDL_Rect cosBtn{Constants::SCREEN_WIDTH / 2 + 228, 72, 224, 42};
+    drawButton(renderer, cosBtn,
+               "造型＆表情商店 [T] (" + std::to_string(save.getStarCoins()) + "★G)",
+               Constants::COLOR_ELECTRIC, pointInRect(mousePos, cosBtn), 1);
+
     drawText(renderer, "ALCHEMICORE：元素防衛戰", Constants::SCREEN_WIDTH / 2, 86, Constants::COLOR_REACTOR, 3, true);
     drawText(renderer, "四元素連鎖反應 × 擊殺賺金幣買裝備", Constants::SCREEN_WIDTH / 2, 148, Constants::COLOR_WHITE, 2, true);
 
@@ -729,21 +781,23 @@ void UIManager::renderMenu(SDL_Renderer* renderer,
         drawText(renderer, hs.str(), Constants::SCREEN_WIDTH / 2, 188, Constants::COLOR_ELECTRIC, 2, true);
     }
 
-    // Showcase all 4 cute Chiikawa heroes bobbing happily in the center!
+    // Showcase all 4 cute Chiikawa heroes (with their equipped skins!) bobbing happily in the center!
     constexpr CharacterId ids[4] = {
         CharacterId::CHIIKAWA, CharacterId::HACHIWARE, CharacterId::USAGI, CharacterId::MOMONGA
     };
     for (int i = 0; i < 4; ++i) {
         CharacterProfile p = getCharacterProfile(ids[i]);
+        int eqSkin = save.getEquippedSkin(ids[i]);
         float cx = Constants::CENTER_X - 285.0f + static_cast<float>(i) * 190.0f;
         float bob = std::sin(menuTime * 3.2f + static_cast<float>(i) * 1.1f) * 6.0f;
         Vec2 pos{cx, 316.0f + bob};
 
         RenderUtils::drawFilledCircle(renderer, {cx, 318.0f}, 56.0f, p.accentColor, 38);
         RenderUtils::drawCircleOutline(renderer, {cx, 318.0f}, 56.0f, p.accentColor, 180, 32);
-        textures.drawSprite(renderer, p.spriteKey, pos, 108.0f, 108.0f, 0.0, false, 255);
+        textures.drawCharacterSprite(renderer, ids[i], eqSkin, pos, 108.0f, 108.0f, 0.0, false, 255);
         drawText(renderer, p.name, static_cast<int>(cx), 388, Constants::COLOR_WHITE, 2, true);
-        drawText(renderer, p.weaponLabel, static_cast<int>(cx), 418, p.accentColor, 1, true);
+        drawText(renderer, eqSkin > 0 ? Cosmetics::getSkinInfo(ids[i], eqSkin).name : p.weaponLabel,
+                 static_cast<int>(cx), 418, eqSkin > 0 ? Constants::COLOR_ELECTRIC : p.accentColor, 1, true);
     }
 
     drawText(renderer, "提示：擊殺史萊姆可賺金幣，隨時按 [B] 或過關時都能進裝備商店升級攻速、傷害與冷卻！",
@@ -874,6 +928,36 @@ SDL_Rect UIManager::getCharacterCardRect(int index) const {
     return {startX + index * (cardW + gap), 148, cardW, cardH};
 }
 
+bool UIManager::hitTestMenuCosmeticButton(Vec2 mousePos) const {
+    return pointInRect(mousePos, {Constants::SCREEN_WIDTH / 2 + 228, 72, 224, 42});
+}
+
+bool UIManager::hitTestWorldMapCosmeticButton(Vec2 mousePos) const {
+    return pointInRect(mousePos, {Constants::SCREEN_WIDTH - 344, 78, 296, 36});
+}
+
+bool UIManager::hitTestCharSelectCosmeticButton(Vec2 mousePos) const {
+    return pointInRect(mousePos, {Constants::SCREEN_WIDTH - 252, 36, 204, 42});
+}
+
+int UIManager::hitTestCharacterSkinArrow(Vec2 mousePos, int& outDelta) const {
+    outDelta = 0;
+    for (int i = 0; i < 4; ++i) {
+        SDL_Rect card = getCharacterCardRect(i);
+        SDL_Rect leftArr{card.x + 18, card.y + 190, 34, 28};
+        SDL_Rect rightArr{card.x + card.w - 52, card.y + 190, 34, 28};
+        if (pointInRect(mousePos, leftArr)) {
+            outDelta = -1;
+            return i;
+        }
+        if (pointInRect(mousePos, rightArr)) {
+            outDelta = 1;
+            return i;
+        }
+    }
+    return -1;
+}
+
 int UIManager::hitTestCharacterCard(Vec2 mousePos) const {
     for (int i = 0; i < 4; ++i) {
         if (pointInRect(mousePos, getCharacterCardRect(i))) {
@@ -885,13 +969,17 @@ int UIManager::hitTestCharacterCard(Vec2 mousePos) const {
 
 void UIManager::renderCharacterSelect(SDL_Renderer* renderer,
                                       const TextureManager& textures,
+                                      const SaveManager& save,
                                       Vec2 mousePos,
                                       float menuTime) const {
     drawMenuBackdrop(renderer, textures);
 
-    drawText(renderer, "選擇角色", Constants::SCREEN_WIDTH / 2, 42, Constants::COLOR_REACTOR, 3, true);
-    drawText(renderer, "滑鼠點擊卡片 或 按數字鍵 [1] [2] [3] [4] 開始遊戲  ｜  [ESC] 返回主選單",
+    drawText(renderer, "選擇角色與造型", Constants::SCREEN_WIDTH / 2, 42, Constants::COLOR_REACTOR, 3, true);
+    drawText(renderer, "點擊卡片或按 [1~4] 選角進入大地圖  ｜  點卡片上 < > 可切換已擁有造型  ｜  [ESC] 返回主選單",
              Constants::SCREEN_WIDTH / 2, 102, Constants::COLOR_TEXT_DIM, 1, true);
+
+    SDL_Rect shopBtn{Constants::SCREEN_WIDTH - 252, 36, 204, 42};
+    drawButton(renderer, shopBtn, "造型＆表情商店 [T]", Constants::COLOR_ELECTRIC, pointInRect(mousePos, shopBtn), 1);
 
     constexpr CharacterId ids[4] = {
         CharacterId::CHIIKAWA, CharacterId::HACHIWARE, CharacterId::USAGI, CharacterId::MOMONGA
@@ -899,37 +987,47 @@ void UIManager::renderCharacterSelect(SDL_Renderer* renderer,
 
     for (int i = 0; i < 4; ++i) {
         CharacterProfile prof = getCharacterProfile(ids[i]);
+        int eqSkin = save.getEquippedSkin(ids[i]);
+        const SkinInfo& skinInfo = Cosmetics::getSkinInfo(ids[i], eqSkin);
+
         SDL_Rect card = getCharacterCardRect(i);
         bool hover = pointInRect(mousePos, card);
         drawPanel(renderer, card, prof.accentColor, hover, 230);
 
         int cx = card.x + card.w / 2;
         float bob = std::sin(menuTime * 3.5f + static_cast<float>(i) * 0.9f) * (hover ? 6.0f : 3.0f);
-        Vec2 avatarPos{static_cast<float>(cx), static_cast<float>(card.y + 88) + bob};
+        Vec2 avatarPos{static_cast<float>(cx), static_cast<float>(card.y + 84) + bob};
 
-        RenderUtils::drawFilledCircle(renderer, {static_cast<float>(cx), static_cast<float>(card.y + 90)},
-                                      hover ? 60.0f : 54.0f, prof.accentColor, hover ? 65 : 38);
-        RenderUtils::drawCircleOutline(renderer, {static_cast<float>(cx), static_cast<float>(card.y + 90)},
-                                       hover ? 60.0f : 54.0f, prof.accentColor, 210, 32);
+        RenderUtils::drawFilledCircle(renderer, {static_cast<float>(cx), static_cast<float>(card.y + 86)},
+                                      hover ? 58.0f : 52.0f, prof.accentColor, hover ? 65 : 38);
+        RenderUtils::drawCircleOutline(renderer, {static_cast<float>(cx), static_cast<float>(card.y + 86)},
+                                       hover ? 58.0f : 52.0f, prof.accentColor, 210, 32);
 
-        float sprSize = hover ? 122.0f : 112.0f;
-        textures.drawSprite(renderer, prof.spriteKey, avatarPos, sprSize, sprSize, 0.0, false, 255);
+        float sprSize = hover ? 118.0f : 108.0f;
+        textures.drawCharacterSprite(renderer, ids[i], eqSkin, avatarPos, sprSize, sprSize, 0.0, false, 255);
 
         std::ostringstream keyBadge;
         keyBadge << "[" << (i + 1) << "] " << prof.name;
-        drawText(renderer, keyBadge.str(), cx, card.y + 162, Constants::COLOR_WHITE, 2, true);
-        drawText(renderer, prof.weaponLabel, cx, card.y + 194, prof.accentColor, 1, true);
+        drawText(renderer, keyBadge.str(), cx, card.y + 154, Constants::COLOR_WHITE, 2, true);
+
+        // Inline Skin Switcher Bar (< Skin Name >) right on the Character Card!
+        SDL_Rect leftArr{card.x + 18, card.y + 190, 34, 28};
+        SDL_Rect rightArr{card.x + card.w - 52, card.y + 190, 34, 28};
+        drawButton(renderer, leftArr, "<", Constants::COLOR_ELECTRIC, pointInRect(mousePos, leftArr), 1);
+        drawButton(renderer, rightArr, ">", Constants::COLOR_ELECTRIC, pointInRect(mousePos, rightArr), 1);
+        drawText(renderer, skinInfo.name, cx, card.y + 195,
+                 eqSkin > 0 ? Constants::COLOR_ELECTRIC : prof.accentColor, 1, true);
 
         int statLabelX = card.x + 32;
         int statBarX = card.x + 118;
-        drawText(renderer, "火力輸出", statLabelX, card.y + 232, Constants::COLOR_TEXT_DIM, 1, false);
-        drawStatRow(renderer, statBarX, card.y + 238, prof.statOffense, 5, Constants::COLOR_FIRE);
+        drawText(renderer, "火力輸出", statLabelX, card.y + 234, Constants::COLOR_TEXT_DIM, 1, false);
+        drawStatRow(renderer, statBarX, card.y + 240, prof.statOffense, 5, Constants::COLOR_FIRE);
 
-        drawText(renderer, "機動速度", statLabelX, card.y + 258, Constants::COLOR_TEXT_DIM, 1, false);
-        drawStatRow(renderer, statBarX, card.y + 264, prof.statSpeed, 5, Constants::COLOR_ELECTRIC);
+        drawText(renderer, "機動速度", statLabelX, card.y + 260, Constants::COLOR_TEXT_DIM, 1, false);
+        drawStatRow(renderer, statBarX, card.y + 266, prof.statSpeed, 5, Constants::COLOR_ELECTRIC);
 
-        drawText(renderer, "守護能力", statLabelX, card.y + 284, Constants::COLOR_TEXT_DIM, 1, false);
-        drawStatRow(renderer, statBarX, card.y + 290, prof.statDefense, 5, Constants::COLOR_REACTOR);
+        drawText(renderer, "守護能力", statLabelX, card.y + 286, Constants::COLOR_TEXT_DIM, 1, false);
+        drawStatRow(renderer, statBarX, card.y + 292, prof.statDefense, 5, Constants::COLOR_REACTOR);
 
         drawText(renderer, "【被動天賦】", cx, card.y + 324, Constants::COLOR_TEXT_DIM, 1, true);
         drawText(renderer, prof.passiveDesc, cx, card.y + 348, Constants::COLOR_WHITE, 1, true);
@@ -1151,7 +1249,7 @@ void UIManager::renderShopScreen(SDL_Renderer* renderer,
     const CharacterProfile& prof = player.getProfile();
     drawPanel(renderer, statsPanel, prof.accentColor, false, 232);
 
-    textures.drawSprite(renderer, prof.spriteKey, {static_cast<float>(statsPanel.x + 52), static_cast<float>(statsPanel.y + 50)}, 70.0f, 70.0f);
+    textures.drawCharacterSprite(renderer, prof.id, player.getSkinId(), {static_cast<float>(statsPanel.x + 52), static_cast<float>(statsPanel.y + 50)}, 70.0f, 70.0f);
     drawText(renderer, prof.name, statsPanel.x + 100, statsPanel.y + 22, Constants::COLOR_WHITE, 2, false);
     drawText(renderer, prof.weaponLabel, statsPanel.x + 100, statsPanel.y + 52, prof.accentColor, 1, false);
 
@@ -1257,6 +1355,9 @@ void UIManager::renderWorldMap(SDL_Renderer* renderer,
     metaLine << "★ " << save.getTotalStars() << "/30  ｜  星光幣：" << save.getStarCoins() << " ★G";
     drawText(renderer, metaLine.str(), metaBox.x + metaBox.w / 2, metaBox.y + 15, Constants::COLOR_ELECTRIC, 1, true);
 
+    SDL_Rect cosBtn{Constants::SCREEN_WIDTH - 344, 78, 296, 36};
+    drawButton(renderer, cosBtn, "★ 造型＆表情商店 [T]", Constants::COLOR_ELECTRIC, pointInRect(mousePos, cosBtn), 1);
+
     // Draw adventure path connectors between Chapter 1 -> 10
     for (int ch = 1; ch < WaveManager::MAX_CHAPTERS; ++ch) {
         SDL_Rect r1 = getWorldMapNodeRect(ch);
@@ -1301,8 +1402,8 @@ void UIManager::renderWorldMap(SDL_Renderer* renderer,
 
         if (selected && unlocked) {
             float bob = std::sin(menuTime * 4.5f) * 3.5f;
-            textures.drawSprite(renderer, prof.spriteKey,
-                                {static_cast<float>(node.x + 26), static_cast<float>(node.y + 10) + bob}, 42.0f, 42.0f);
+            textures.drawCharacterSprite(renderer, selectedChar, save.getEquippedSkin(selectedChar),
+                                         {static_cast<float>(node.x + 26), static_cast<float>(node.y + 10) + bob}, 42.0f, 42.0f);
         }
     }
 
@@ -1354,7 +1455,7 @@ void UIManager::renderChapterClearScreen(SDL_Renderer* renderer,
     drawText(renderer, title.str(), Constants::SCREEN_WIDTH / 2, 126, Constants::COLOR_ACID, 3, true);
 
     const CharacterProfile& prof = player.getProfile();
-    textures.drawSprite(renderer, prof.spriteKey, {Constants::CENTER_X, 236.0f}, 112.0f, 112.0f);
+    textures.drawCharacterSprite(renderer, prof.id, player.getSkinId(), {Constants::CENTER_X, 236.0f}, 112.0f, 112.0f);
 
     std::string starDisplay;
     for (int i = 0; i < 3; ++i) starDisplay += (i < reward.starsEarned ? "★ " : "☆ ");
@@ -1784,4 +1885,226 @@ void UIManager::renderDuelEndScreen(SDL_Renderer* renderer,
 
     drawText(renderer, "按 [R] 原陣容再戰一場   ｜   [C] 重新選角   ｜   [M] 返回主選單",
              Constants::SCREEN_WIDTH / 2, 486, Constants::COLOR_WHITE, 2, true);
+}
+
+namespace {
+SDL_Rect getCosmeticBackRect() { return {48, 24, 176, 44}; }
+SDL_Rect getCosmeticTabRect(int tab) { return {Constants::SCREEN_WIDTH / 2 - 260 + tab * 270, 92, 250, 44}; }
+SDL_Rect getCosmeticCharTabRect(int idx) { return {Constants::SCREEN_WIDTH / 2 - 390 + idx * 200, 148, 180, 38}; }
+SDL_Rect getCosmeticSkinCardRect(int idx) {
+    int col = idx % 3;
+    int row = idx / 3;
+    return {114 + col * 360, 204 + row * 224, 332, 206};
+}
+SDL_Rect getCosmeticEmoteSlotRect(int slot) {
+    return {140 + slot * 256, 152, 232, 54};
+}
+SDL_Rect getCosmeticEmoteCardRect(int idx) {
+    int col = idx % 4;
+    int row = idx / 4;
+    return {88 + col * 282, 228 + row * 196, 260, 178};
+}
+} // namespace
+
+bool UIManager::hitTestCosmeticBackButton(Vec2 mousePos) const {
+    return pointInRect(mousePos, getCosmeticBackRect());
+}
+
+int UIManager::hitTestCosmeticTab(Vec2 mousePos) const {
+    for (int t = 0; t < 2; ++t) {
+        if (pointInRect(mousePos, getCosmeticTabRect(t))) return t;
+    }
+    return -1;
+}
+
+int UIManager::hitTestCosmeticCharTab(Vec2 mousePos) const {
+    for (int i = 0; i < 4; ++i) {
+        if (pointInRect(mousePos, getCosmeticCharTabRect(i))) return i;
+    }
+    return -1;
+}
+
+int UIManager::hitTestCosmeticSkinCard(Vec2 mousePos, int count) const {
+    for (int i = 0; i < count; ++i) {
+        if (pointInRect(mousePos, getCosmeticSkinCardRect(i))) return i;
+    }
+    return -1;
+}
+
+int UIManager::hitTestCosmeticEmoteSlot(Vec2 mousePos) const {
+    for (int i = 0; i < Cosmetics::EMOTE_SLOTS; ++i) {
+        if (pointInRect(mousePos, getCosmeticEmoteSlotRect(i))) return i;
+    }
+    return -1;
+}
+
+int UIManager::hitTestCosmeticEmoteCard(Vec2 mousePos) const {
+    for (int i = 0; i < Cosmetics::TOTAL_EMOTES; ++i) {
+        if (pointInRect(mousePos, getCosmeticEmoteCardRect(i))) return i;
+    }
+    return -1;
+}
+
+void UIManager::renderCosmeticShop(SDL_Renderer* renderer,
+                                   const TextureManager& textures,
+                                   const SaveManager& save,
+                                   int activeTab,
+                                   CharacterId skinChar,
+                                   int selectedEmoteSlot,
+                                   const std::string& statusMsg,
+                                   Vec2 mousePos,
+                                   float menuTime) const {
+    drawMenuBackdrop(renderer, textures);
+
+    // Top Header Bar
+    SDL_Rect backBtn = getCosmeticBackRect();
+    drawButton(renderer, backBtn, "[ESC] 返回", Constants::COLOR_TEXT_DIM, pointInRect(mousePos, backBtn), 1);
+
+    drawText(renderer, "星光造型＆表情商店", Constants::SCREEN_WIDTH / 2, 22, Constants::COLOR_ELECTRIC, 3, true);
+
+    SDL_Rect coinBox{Constants::SCREEN_WIDTH - 300, 22, 252, 48};
+    drawPanel(renderer, coinBox, Constants::COLOR_ELECTRIC, false, 230);
+    drawText(renderer, "持有星光幣：" + std::to_string(save.getStarCoins()) + " ★G",
+             coinBox.x + coinBox.w / 2, coinBox.y + 13, Constants::COLOR_ELECTRIC, 1, true);
+
+    // Main Tabs: [1] 角色造型  |  [2] 快捷表情
+    const char* tabNames[2] = {"角色造型商店", "快捷表情 (5~8鍵)"};
+    for (int t = 0; t < 2; ++t) {
+        SDL_Rect r = getCosmeticTabRect(t);
+        bool active = (activeTab == t);
+        SDL_Color col = active ? Constants::COLOR_REACTOR : Constants::COLOR_TEXT_DIM;
+        drawButton(renderer, r, tabNames[t], col, active || pointInRect(mousePos, r), 2);
+    }
+
+    if (activeTab == 0) {
+        // Character Filter Sub-Tabs
+        constexpr CharacterId ids[4] = {
+            CharacterId::CHIIKAWA, CharacterId::HACHIWARE, CharacterId::USAGI, CharacterId::MOMONGA
+        };
+        for (int i = 0; i < 4; ++i) {
+            CharacterProfile p = getCharacterProfile(ids[i]);
+            SDL_Rect r = getCosmeticCharTabRect(i);
+            bool active = (skinChar == ids[i]);
+            drawButton(renderer, r, p.name, active ? p.accentColor : Constants::COLOR_TEXT_DIM,
+                       active || pointInRect(mousePos, r), 1);
+        }
+
+        // Skin Cards Grid (up to 6 cards in 3x2)
+        const auto& skins = Cosmetics::getSkinsForCharacter(skinChar);
+        int eqSkin = save.getEquippedSkin(skinChar);
+        for (int i = 0; i < static_cast<int>(skins.size()); ++i) {
+            const SkinInfo& sk = skins[static_cast<size_t>(i)];
+            SDL_Rect card = getCosmeticSkinCardRect(i);
+            bool owned = save.isSkinUnlocked(skinChar, sk.skinId);
+            bool equipped = (eqSkin == sk.skinId);
+            bool affordable = (save.getStarCoins() >= sk.price);
+            bool hover = pointInRect(mousePos, card);
+            bool hasArt = (sk.skinId == 0) || textures.has(sk.spriteKey);
+
+            SDL_Color border = equipped ? Constants::COLOR_ACID
+                             : (owned ? Constants::COLOR_REACTOR
+                             : (affordable ? Constants::COLOR_ELECTRIC : Constants::COLOR_TEXT_DIM));
+            drawPanel(renderer, card, border, hover, 232);
+
+            int cx = card.x + card.w / 2;
+            float bob = std::sin(menuTime * 3.2f + static_cast<float>(i) * 0.8f) * (hover ? 4.5f : 2.0f);
+            Vec2 spPos{static_cast<float>(cx), static_cast<float>(card.y + 72) + bob};
+
+            RenderUtils::drawFilledCircle(renderer, {static_cast<float>(cx), static_cast<float>(card.y + 74)},
+                                          48.0f, sk.badgeColor, 36);
+            RenderUtils::drawCircleOutline(renderer, {static_cast<float>(cx), static_cast<float>(card.y + 74)},
+                                           48.0f, border, 180, 28);
+
+            textures.drawCharacterSprite(renderer, skinChar, sk.skinId, spPos, 96.0f, 96.0f, 0.0, false, hasArt ? 255 : 150);
+
+            if (!hasArt) {
+                SDL_Rect tag{cx - 46, card.y + 104, 92, 20};
+                SDL_SetRenderDrawColor(renderer, 30, 38, 56, 235);
+                SDL_RenderFillRect(renderer, &tag);
+                drawText(renderer, "待補圖槽位", cx, card.y + 106, Constants::COLOR_TEXT_DIM, 1, true);
+            }
+
+            drawText(renderer, sk.name, cx, card.y + 130, Constants::COLOR_WHITE, 2, true);
+
+            SDL_Rect actBtn{card.x + 36, card.y + 164, card.w - 72, 30};
+            if (equipped) {
+                drawButton(renderer, actBtn, "★ 使用中", Constants::COLOR_ACID, false, 1);
+            } else if (owned) {
+                drawButton(renderer, actBtn, "點擊裝備", Constants::COLOR_REACTOR, hover, 1);
+            } else {
+                drawButton(renderer, actBtn, "購買 " + std::to_string(sk.price) + " ★G",
+                           affordable ? Constants::COLOR_ELECTRIC : Constants::COLOR_TEXT_DIM,
+                           hover && affordable, 1);
+            }
+        }
+    } else {
+        // Tab 1: Emote Hotkey Slots (5 / 6 / 7 / 8)
+        for (int s = 0; s < Cosmetics::EMOTE_SLOTS; ++s) {
+            SDL_Rect r = getCosmeticEmoteSlotRect(s);
+            int eqId = save.getEquippedEmote(s);
+            const EmoteInfo& eqEm = Cosmetics::getEmoteInfo(eqId);
+            bool sel = (selectedEmoteSlot == s);
+            drawPanel(renderer, r, sel ? Constants::COLOR_ELECTRIC : Constants::COLOR_REACTOR,
+                      sel || pointInRect(mousePos, r), 232);
+            std::string lbl = "按鍵 [" + std::to_string(5 + s) + "]：" + std::string(eqEm.name);
+            drawText(renderer, lbl, r.x + r.w / 2, r.y + 15, sel ? Constants::COLOR_ELECTRIC : Constants::COLOR_WHITE, 1, true);
+        }
+
+        // All 8 Emote Cards (4x2)
+        const auto& emotes = Cosmetics::getAllEmotes();
+        for (int i = 0; i < static_cast<int>(emotes.size()); ++i) {
+            const EmoteInfo& em = emotes[static_cast<size_t>(i)];
+            SDL_Rect card = getCosmeticEmoteCardRect(i);
+            bool owned = save.isEmoteUnlocked(em.emoteId);
+            bool affordable = (save.getStarCoins() >= em.price);
+            bool hover = pointInRect(mousePos, card);
+            int equippedSlot = -1;
+            for (int s = 0; s < Cosmetics::EMOTE_SLOTS; ++s) {
+                if (save.getEquippedEmote(s) == em.emoteId) { equippedSlot = s; break; }
+            }
+
+            SDL_Color border = (equippedSlot >= 0) ? Constants::COLOR_ACID
+                             : (owned ? Constants::COLOR_REACTOR
+                             : (affordable ? Constants::COLOR_ELECTRIC : Constants::COLOR_TEXT_DIM));
+            drawPanel(renderer, card, border, hover, 230);
+
+            int cx = card.x + card.w / 2;
+            // Preview bubble inside card
+            SDL_Rect bub{cx - 56, card.y + 20, 112, 58};
+            SDL_SetRenderDrawColor(renderer, 16, 22, 36, 235);
+            SDL_RenderFillRect(renderer, &bub);
+            SDL_SetRenderDrawColor(renderer, em.accentColor.r, em.accentColor.g, em.accentColor.b, 220);
+            SDL_RenderDrawRect(renderer, &bub);
+
+            if (textures.has(em.spriteKey)) {
+                textures.drawSprite(renderer, em.spriteKey, {static_cast<float>(cx), static_cast<float>(card.y + 49)}, 52.0f, 52.0f);
+            } else {
+                drawText(renderer, em.bubbleText, cx, card.y + 39, em.accentColor, 2, true);
+            }
+
+            drawText(renderer, em.name, cx, card.y + 92, Constants::COLOR_WHITE, 2, true);
+
+            SDL_Rect actBtn{card.x + 24, card.y + 132, card.w - 48, 30};
+            if (!owned) {
+                drawButton(renderer, actBtn, "購買 " + std::to_string(em.price) + " ★G",
+                           affordable ? Constants::COLOR_ELECTRIC : Constants::COLOR_TEXT_DIM,
+                           hover && affordable, 1);
+            } else if (equippedSlot >= 0) {
+                drawButton(renderer, actBtn, "已裝於 [" + std::to_string(5 + equippedSlot) + "] 鍵",
+                           Constants::COLOR_ACID, hover, 1);
+            } else {
+                drawButton(renderer, actBtn, "裝入 [" + std::to_string(5 + selectedEmoteSlot) + "] 鍵",
+                           Constants::COLOR_REACTOR, hover, 1);
+            }
+        }
+    }
+
+    // Bottom Status Bar
+    std::string foot = statusMsg.empty()
+        ? (activeTab == 0
+               ? "破關世界大地圖章節即可賺取永久星光幣 ★G！之後補上其他角色 PNG 圖檔會自動顯示"
+               : "先點上方 [5]~[8] 欄位，再點下方表情即可替換！戰鬥中直接按 5 / 6 / 7 / 8 發送表情")
+        : statusMsg;
+    drawText(renderer, foot, Constants::SCREEN_WIDTH / 2, Constants::SCREEN_HEIGHT - 44,
+             statusMsg.empty() ? Constants::COLOR_TEXT_DIM : Constants::COLOR_ELECTRIC, 1, true);
 }

@@ -1,4 +1,5 @@
 #include "TextureManager.h"
+#include "CosmeticCatalog.h"
 
 #include <SDL_image.h>
 #include <cmath>
@@ -27,10 +28,24 @@ bool TextureManager::init(SDL_Renderer* renderer) {
     loadTexture(renderer, "arena_bg",  "arena_bg.png");
     loadTexture(renderer, "menu_bg",   "menu_bg.png");
 
+    // Auto-load all registered character skin PNGs (optional so placeholder slots stay silent until art is dropped in)
+    for (int c = 0; c < 4; ++c) {
+        const auto& skins = Cosmetics::getSkinsForCharacter(static_cast<CharacterId>(c));
+        for (const auto& s : skins) {
+            if (s.skinId > 0) {
+                loadTexture(renderer, s.spriteKey, s.filename, true);
+            }
+        }
+    }
+    // Auto-load all registered emote PNGs (optional; fallback renders styled speech bubble)
+    for (const auto& em : Cosmetics::getAllEmotes()) {
+        loadTexture(renderer, em.spriteKey, em.filename, true);
+    }
+
     return true;
 }
 
-void TextureManager::loadTexture(SDL_Renderer* renderer, const std::string& key, const std::string& filename) {
+void TextureManager::loadTexture(SDL_Renderer* renderer, const std::string& key, const std::string& filename, bool optional) {
     if (!renderer) return;
 
     std::vector<std::string> candidates;
@@ -49,7 +64,9 @@ void TextureManager::loadTexture(SDL_Renderer* renderer, const std::string& key,
         }
     }
 
-    std::cerr << "[Warning] Could not load texture '" << filename << "' (using vector fallback).\n";
+    if (!optional) {
+        std::cerr << "[Warning] Could not load texture '" << filename << "' (using vector fallback).\n";
+    }
 }
 
 SDL_Texture* TextureManager::get(const std::string& key) const {
@@ -81,6 +98,22 @@ bool TextureManager::drawSprite(SDL_Renderer* renderer,
     SDL_RendererFlip flip = flipHorizontal ? SDL_FLIP_HORIZONTAL : SDL_FLIP_NONE;
     SDL_RenderCopyExF(renderer, tex, nullptr, &dst, angleDeg, nullptr, flip);
     return true;
+}
+
+bool TextureManager::drawCharacterSprite(SDL_Renderer* renderer,
+                                         CharacterId charId,
+                                         int skinId,
+                                         Vec2 center,
+                                         float width,
+                                         float height,
+                                         double angleDeg,
+                                         bool flipHorizontal,
+                                         Uint8 alpha) const {
+    std::string skinKey = Cosmetics::getSkinSpriteKey(charId, skinId);
+    if (has(skinKey)) {
+        return drawSprite(renderer, skinKey, center, width, height, angleDeg, flipHorizontal, alpha);
+    }
+    return drawSprite(renderer, getCharacterProfile(charId).spriteKey, center, width, height, angleDeg, flipHorizontal, alpha);
 }
 
 void TextureManager::shutdown() {

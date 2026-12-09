@@ -60,8 +60,14 @@ public:
                    bool muted,
                    bool hardMode) const;
 
+    void renderEmoteBubble(SDL_Renderer* renderer,
+                           const TextureManager& textures,
+                           Vec2 anchorPos,
+                           const ActiveEmoteBubble& bubble) const;
+
     void renderMenu(SDL_Renderer* renderer,
                     const TextureManager& textures,
+                    const SaveManager& save,
                     Vec2 mousePos,
                     int highScore,
                     bool hardMode,
@@ -76,8 +82,19 @@ public:
 
     void renderCharacterSelect(SDL_Renderer* renderer,
                                const TextureManager& textures,
+                               const SaveManager& save,
                                Vec2 mousePos,
                                float menuTime) const;
+
+    void renderCosmeticShop(SDL_Renderer* renderer,
+                            const TextureManager& textures,
+                            const SaveManager& save,
+                            int activeTab,          // 0 = Skins, 1 = Emotes
+                            CharacterId skinChar,   // Filter character on Skins tab
+                            int selectedEmoteSlot,  // 0..3 -> hotkeys 5..8 on Emotes tab
+                            const std::string& statusMsg,
+                            Vec2 mousePos,
+                            float menuTime) const;
 
     void renderShopScreen(SDL_Renderer* renderer,
                           const ShopManager& shop,
@@ -192,7 +209,19 @@ public:
     int hitTestWorldMapNode(Vec2 mousePos) const; // 1..10 or -1
     bool hitTestWorldMapStartButton(Vec2 mousePos) const;
     bool hitTestWorldMapCharButton(Vec2 mousePos) const;
+    bool hitTestMenuCosmeticButton(Vec2 mousePos) const;
+    bool hitTestWorldMapCosmeticButton(Vec2 mousePos) const;
+    bool hitTestCharSelectCosmeticButton(Vec2 mousePos) const;
+    int hitTestCharacterSkinArrow(Vec2 mousePos, int& outDelta) const; // returns charIdx 0..3 (outDelta -1/+1) or -1
     int hitTestCharacterCard(Vec2 mousePos) const;   // 0..3 or -1
+
+    // Cosmetic & Emote Shop hit tests
+    bool hitTestCosmeticBackButton(Vec2 mousePos) const;
+    int hitTestCosmeticTab(Vec2 mousePos) const;        // 0=Skins, 1=Emotes, -1=none
+    int hitTestCosmeticCharTab(Vec2 mousePos) const;    // 0..3 or -1
+    int hitTestCosmeticSkinCard(Vec2 mousePos, int count) const; // 0..count-1 or -1
+    int hitTestCosmeticEmoteSlot(Vec2 mousePos) const;  // 0..3 or -1
+    int hitTestCosmeticEmoteCard(Vec2 mousePos) const;  // 0..7 or -1
     int hitTestShopItemCard(Vec2 mousePos) const;    // 0..5 or -1
     int hitTestClutchItemCard(Vec2 mousePos) const;  // 0..2 or -1
     bool hitTestSellClutchButton(Vec2 mousePos) const;

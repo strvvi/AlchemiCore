@@ -1245,6 +1245,10 @@ void DuelManager::applyRemoteP2Input(const NetInputPacket& in, AudioManager& aud
     }
     if (in.actionMask & NET_ACT_CYCLE_NEXT) p2.hero.cycleElement(1);
     if (in.actionMask & NET_ACT_CYCLE_PREV) p2.hero.cycleElement(-1);
+    if (in.skinId < Cosmetics::MAX_SKINS_PER_CHAR) p2.hero.setSkin(in.skinId);
+    if (in.emoteId >= 1 && in.emoteId <= Cosmetics::TOTAL_EMOTES) {
+        p2.hero.triggerEmote(static_cast<int>(in.emoteId) - 1);
+    }
     if (in.actionMask & NET_ACT_SHOOT) fireFighterProjectiles(p2, audio);
     if (in.actionMask & NET_ACT_ULT) triggerFighterSkill(p2, p1, redTower, audio);
     if (in.actionMask & NET_ACT_STASIS) triggerFighterStasis(p2, audio);
@@ -1313,6 +1317,9 @@ void DuelManager::buildSnapshot(NetDuelSnapshot& out) {
 
     auto packFighter = [](const DuelFighterState& f, NetFighterSnap& dst) {
         dst.charId = static_cast<uint8_t>(f.hero.getProfile().id);
+        dst.skinId = static_cast<uint8_t>(f.hero.getSkinId());
+        dst.activeEmote = f.hero.getEmoteBubble().active()
+                        ? static_cast<uint8_t>(f.hero.getEmoteBubble().emoteId + 1) : 0u;
         dst.currentElement = static_cast<uint8_t>(f.hero.getCurrentElement());
         dst.attachedElement = static_cast<uint8_t>(f.attachedElement);
         uint8_t flags = 0;
@@ -1438,6 +1445,15 @@ void DuelManager::applySnapshot(const NetDuelSnapshot& snap, AudioManager& audio
         CharacterId cid = static_cast<CharacterId>(std::min<uint8_t>(src.charId, 3));
         if (dst.hero.getProfile().id != cid) {
             dst.hero.setCharacter(cid);
+        }
+        dst.hero.setSkin(src.skinId);
+        if (src.activeEmote >= 1 && src.activeEmote <= Cosmetics::TOTAL_EMOTES) {
+            int emId = static_cast<int>(src.activeEmote) - 1;
+            if (!dst.hero.getEmoteBubble().active() || dst.hero.getEmoteBubble().emoteId != emId) {
+                dst.hero.triggerEmote(emId);
+            }
+        } else {
+            dst.hero.clearEmote();
         }
         dst.hero.syncFromNetwork(
             {src.x, src.y}, {src.aimX, src.aimY}, src.hp, src.maxHp,
@@ -1621,7 +1637,7 @@ void DuelManager::renderDuelHUD(SDL_Renderer* renderer,
         ui.drawPublicPanel(renderer, card, tc, false, 210);
 
         const CharacterProfile& cp = f.hero.getProfile();
-        textures.drawSprite(renderer, cp.spriteKey, {static_cast<float>(x + 38), static_cast<float>(card.y + 46)}, 56.0f, 56.0f, 0.0, !isLeft);
+        textures.drawCharacterSprite(renderer, cp.id, f.hero.getSkinId(), {static_cast<float>(x + 38), static_cast<float>(card.y + 46)}, 56.0f, 56.0f, 0.0, !isLeft);
 
         std::ostringstream line1;
         line1 << (isLeft ? "P1 " : (p2IsAi ? "AI " : "P2 ")) << cp.name
@@ -1692,12 +1708,14 @@ void DuelManager::render(SDL_Renderer* renderer,
         if (p1.attachedElement != ElementType::NONE) {
             RenderUtils::drawCircleOutline(renderer, p1.hero.getPos(), 26.0f, getElementColor(p1.attachedElement), 230, 24);
         }
+        ui.renderEmoteBubble(renderer, textures, p1.hero.getPos(), p1.hero.getEmoteBubble());
     }
     if (p2.respawnTimer <= 0.0f) {
         p2.hero.renderWithSprite(renderer, textures, p2.autoAimTarget);
         if (p2.attachedElement != ElementType::NONE) {
             RenderUtils::drawCircleOutline(renderer, p2.hero.getPos(), 26.0f, getElementColor(p2.attachedElement), 230, 24);
         }
+        ui.renderEmoteBubble(renderer, textures, p2.hero.getPos(), p2.hero.getEmoteBubble());
     }
 
     particles.renderOverlayEffects(renderer);

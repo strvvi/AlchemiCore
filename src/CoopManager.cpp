@@ -447,14 +447,32 @@ void CoopManager::handleHostMouseWheel(int wheelY) {
     else if (wheelY < 0) p1.hero.cycleElement(-1);
 }
 
+void CoopManager::triggerPlayerEmote(int playerIndex, int emoteId, AudioManager& audio) {
+    if (emoteId < 0 || emoteId >= Cosmetics::TOTAL_EMOTES) return;
+    CoopFighterState& f = (playerIndex == 0) ? p1 : p2;
+    f.hero.triggerEmote(emoteId);
+    audio.playSfx("buy");
+    recordNetSfx(NET_SFX_BUY);
+}
+
 void CoopManager::applyRemoteP2Input(const NetInputPacket& in, AudioManager& audio) {
     remoteP2Move = {in.moveX, in.moveY};
     remoteP2Aim = {in.aimX, in.aimY};
     p2.aimTarget = remoteP2Aim;
     p2.hero.setAimTarget(remoteP2Aim);
+    p2.hero.setSkin(static_cast<int>(in.skinId));
+    if (in.emoteId >= 1 && in.emoteId <= Cosmetics::TOTAL_EMOTES) {
+        triggerPlayerEmote(1, static_cast<int>(in.emoteId) - 1, audio);
+    }
 
     if (in.setElement >= 1 && in.setElement <= 4) {
         p2.hero.setElement(static_cast<ElementType>(in.setElement));
+    }
+    p2.hero.setSkin(static_cast<int>(in.skinId));
+    if (in.emoteId >= 1 && in.emoteId <= Cosmetics::TOTAL_EMOTES) {
+        p2.hero.triggerEmote(static_cast<int>(in.emoteId - 1));
+        audio.playSfx("coin");
+        recordNetSfx(NET_SFX_COIN);
     }
     if (in.actionMask & NET_ACT_CYCLE_NEXT) p2.hero.cycleElement(1);
     if (in.actionMask & NET_ACT_CYCLE_PREV) p2.hero.cycleElement(-1);
@@ -909,6 +927,8 @@ void CoopManager::buildSnapshot(NetCoopSnapshot& out) {
 
     auto packFighter = [](const CoopFighterState& f, NetFighterSnap& dst) {
         dst.charId = static_cast<uint8_t>(f.hero.getProfile().id);
+        dst.skinId = static_cast<uint8_t>(f.hero.getSkinId());
+        dst.activeEmote = f.hero.getEmoteBubble().active() ? static_cast<uint8_t>(f.hero.getEmoteBubble().emoteId + 1) : 0u;
         dst.currentElement = static_cast<uint8_t>(f.hero.getCurrentElement());
         uint8_t flags = 0;
         if (f.downTimer <= 0.0f) flags |= (1u << 0);
@@ -1059,6 +1079,23 @@ void CoopManager::applySnapshot(const NetCoopSnapshot& snap, AudioManager& audio
     auto unpackFighter = [](const NetFighterSnap& src, CoopFighterState& dst) {
         CharacterId cid = static_cast<CharacterId>(std::min<uint8_t>(src.charId, 3));
         if (dst.hero.getProfile().id != cid) dst.hero.setCharacter(cid);
+        dst.hero.setSkin(static_cast<int>(src.skinId));
+        if (src.activeEmote >= 1 && src.activeEmote <= Cosmetics::TOTAL_EMOTES) {
+            int emId = static_cast<int>(src.activeEmote) - 1;
+            if (!dst.hero.getEmoteBubble().active() || dst.hero.getEmoteBubble().emoteId != emId) {
+                dst.hero.triggerEmote(emId);
+            }
+        } else {
+            dst.hero.clearEmote();
+        }
+        dst.hero.setSkin(static_cast<int>(src.skinId));
+        if (src.activeEmote >= 1 && src.activeEmote <= Cosmetics::TOTAL_EMOTES) {
+            if (!dst.hero.getEmoteBubble().active() || dst.hero.getEmoteBubble().emoteId != static_cast<int>(src.activeEmote - 1)) {
+                dst.hero.triggerEmote(static_cast<int>(src.activeEmote - 1));
+            }
+        } else if (dst.hero.getEmoteBubble().active()) {
+            dst.hero.clearEmote();
+        }
         dst.hero.syncFromNetwork(
             {src.x, src.y}, {src.aimX, src.aimY}, src.hp, src.maxHp,
             static_cast<ElementType>(src.currentElement),
@@ -1269,7 +1306,7 @@ void CoopManager::renderCoopHUD(SDL_Renderer* renderer, const TextureManager& te
         SDL_Rect card{x, Constants::SCREEN_HEIGHT - 102, 405, 90};
         ui.drawPublicPanel(renderer, card, tc, false, 210);
         const CharacterProfile& cp = f.hero.getProfile();
-        textures.drawSprite(renderer, cp.spriteKey, {static_cast<float>(x + 36), static_cast<float>(card.y + 45)}, 56.0f, 56.0f);
+        textures.drawCharacterSprite(renderer, cp.id, f.hero.getSkinId(), {static_cast<float>(x + 36), static_cast<float>(card.y + 45)}, 56.0f, 56.0f);
 
         std::ostringstream l1;
         l1 << (left ? "P1(主機) " : "P2(連線) ") << cp.name << "｜" << f.shop.getGold() << "G｜["
@@ -1384,10 +1421,11 @@ void CoopManager::render(SDL_Renderer* renderer, const TextureManager& textures,
             SDL_Color ringCol = f.beingRescued ? Constants::COLOR_ACID : Constants::COLOR_DANGER;
             RenderUtils::drawFilledCircle(renderer, f.hero.getPos(), RESCUE_RADIUS, ringCol, 38);
             RenderUtils::drawCircleOutline(renderer, f.hero.getPos(), RESCUE_RADIUS, ringCol, 225, 32);
-            textures.drawSprite(renderer, f.hero.getProfile().spriteKey, f.hero.getPos(), 52.0f, 52.0f, 0.0, false, 150);
+            textures.drawCharacterSprite(renderer, f.hero.getProfile().id, f.hero.getSkinId(), f.hero.getPos(), 52.0f, 52.0f, 0.0, false, 150);
         } else {
             f.hero.renderWithSprite(renderer, textures, f.aimTarget);
         }
+        ui.renderEmoteBubble(renderer, textures, f.hero.getPos(), f.hero.getEmoteBubble());
     };
     renderCoopFighter(p1);
     renderCoopFighter(p2);

@@ -1,6 +1,9 @@
 #pragma once
 
+#include "CosmeticCatalog.h"
+#include "ElementType.h"
 #include <array>
+#include <cstdint>
 #include <string>
 
 struct ChapterClearReward {
@@ -11,10 +14,11 @@ struct ChapterClearReward {
 };
 
 // Persists 10-chapter World Map unlock progress, 1-3 star ratings, best scores,
-// and permanent Meta-Currency ("星光幣 ★G") for the upcoming Cosmetic & Emote Shop!
+// permanent Meta-Currency ("星光幣 ★G"), unlocked/equipped character skins, and emotes!
 class SaveManager {
 public:
     static constexpr int TOTAL_CHAPTERS = 10;
+    static constexpr int TOTAL_CHARS = 4;
 
     SaveManager();
 
@@ -33,6 +37,19 @@ public:
     bool spendStarCoins(int amount);
     void addStarCoins(int amount) { if (amount > 0) starCoins += amount; }
 
+    // Character Skin Ownership & Equipping
+    bool isSkinUnlocked(CharacterId charId, int skinId) const;
+    int getEquippedSkin(CharacterId charId) const;
+    bool equipSkin(CharacterId charId, int skinId);
+    bool buySkin(CharacterId charId, int skinId, std::string& outMsg);
+    int cycleOwnedSkin(CharacterId charId, int delta);
+
+    // Emote Ownership & 4-Slot Hotkey Equipping (Keys 5 / 6 / 7 / 8)
+    bool isEmoteUnlocked(int emoteId) const;
+    int getEquippedEmote(int slotIndex) const; // slotIndex 0..3 -> keys 5..8
+    bool equipEmoteToSlot(int slotIndex, int emoteId);
+    bool buyEmote(int emoteId, std::string& outMsg);
+
     static bool runSelfTest();
 
 private:
@@ -40,4 +57,10 @@ private:
     int starCoins = 0;
     std::array<int, TOTAL_CHAPTERS> chapterStars{};
     std::array<int, TOTAL_CHAPTERS> chapterBestScore{};
+
+    // Cosmetics persistence
+    std::array<uint32_t, TOTAL_CHARS> unlockedSkinsMask{1u, 1u, 1u, 1u};
+    std::array<int, TOTAL_CHARS> equippedSkin{0, 0, 0, 0};
+    uint32_t unlockedEmotesMask = 0x0Fu; // Emotes 0..3 unlocked by default
+    std::array<int, Cosmetics::EMOTE_SLOTS> equippedEmotes{0, 1, 2, 3};
 };

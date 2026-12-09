@@ -114,6 +114,11 @@ public:
     void startMatch(CharacterId p1Char, CharacterId p2Char, bool p2ControlledByAi) {
         startMatch(p1Char, p2Char, p2ControlledByAi ? DuelMode::VS_AI : DuelMode::LOCAL_2P);
     }
+    void setPlayerSkins(int p1Skin, int p2Skin) { p1.hero.setSkin(p1Skin); p2.hero.setSkin(p2Skin); }
+    void triggerPlayerEmote(int playerIndex, int emoteId) {
+        if (playerIndex == 0) p1.hero.triggerEmote(emoteId);
+        else p2.hero.triggerEmote(emoteId);
+    }
 
     // Local (AI / Local 2P) controls
     void handleKeyDown(SDL_Keycode key, AudioManager& audio);

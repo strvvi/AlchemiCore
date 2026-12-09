@@ -60,10 +60,14 @@ struct NetInputPacket {
     uint8_t shopAction = 0;    // NetShopAction
     uint8_t shopSlot = 0;
     uint8_t selectedChar = 0;  // CharacterId (synced in lobby too)
+    uint8_t skinId = 0;        // Equipped skin ID for selectedChar
+    uint8_t emoteId = 0;       // 0 = none, 1..8 = trigger emote (emoteId - 1)
 };
 
 struct NetFighterSnap {
     uint8_t charId = 0;
+    uint8_t skinId = 0;
+    uint8_t activeEmote = 0;   // 0 = none, 1..8 = showing emote (activeEmote - 1)
     uint8_t currentElement = 1;
     uint8_t attachedElement = 0;
     uint8_t statusFlags = 0; // bit0:alive, bit1:invuln, bit2:stasis, bit3:reviving, bit4:dashing

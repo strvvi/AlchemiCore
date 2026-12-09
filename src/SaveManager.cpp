@@ -31,6 +31,29 @@ void SaveManager::load(const std::string& path) {
                 int v = 0;
                 if (in >> v) chapterBestScore[static_cast<size_t>(i)] = std::max(0, v);
             }
+        } else if (key == "unlockedSkins") {
+            for (int c = 0; c < TOTAL_CHARS; ++c) {
+                uint32_t m = 1u;
+                if (in >> m) unlockedSkinsMask[static_cast<size_t>(c)] = (m | 1u);
+            }
+        } else if (key == "equippedSkins") {
+            for (int c = 0; c < TOTAL_CHARS; ++c) {
+                int s = 0;
+                if (in >> s) {
+                    CharacterId cid = static_cast<CharacterId>(c);
+                    equippedSkin[static_cast<size_t>(c)] = isSkinUnlocked(cid, s) ? s : 0;
+                }
+            }
+        } else if (key == "unlockedEmotes") {
+            uint32_t m = 0x0Fu;
+            if (in >> m) unlockedEmotesMask = (m | 0x0Fu);
+        } else if (key == "equippedEmotes") {
+            for (int i = 0; i < Cosmetics::EMOTE_SLOTS; ++i) {
+                int e = i;
+                if (in >> e) {
+                    equippedEmotes[static_cast<size_t>(i)] = isEmoteUnlocked(e) ? e : i;
+                }
+            }
         }
     }
 }
@@ -45,6 +68,16 @@ void SaveManager::save(const std::string& path) const {
     out << "\n";
     out << "bestScores";
     for (int sc : chapterBestScore) out << " " << sc;
+    out << "\n";
+    out << "unlockedSkins";
+    for (uint32_t m : unlockedSkinsMask) out << " " << m;
+    out << "\n";
+    out << "equippedSkins";
+    for (int s : equippedSkin) out << " " << s;
+    out << "\n";
+    out << "unlockedEmotes " << unlockedEmotesMask << "\n";
+    out << "equippedEmotes";
+    for (int e : equippedEmotes) out << " " << e;
     out << "\n";
 }
 
@@ -97,6 +130,110 @@ bool SaveManager::spendStarCoins(int amount) {
     return true;
 }
 
+bool SaveManager::isSkinUnlocked(CharacterId charId, int skinId) const {
+    const auto& list = Cosmetics::getSkinsForCharacter(charId);
+    if (skinId < 0 || skinId >= static_cast<int>(list.size())) return false;
+    if (skinId == 0) return true;
+    int c = std::clamp(static_cast<int>(charId), 0, TOTAL_CHARS - 1);
+    return (unlockedSkinsMask[static_cast<size_t>(c)] & (1u << skinId)) != 0u;
+}
+
+int SaveManager::getEquippedSkin(CharacterId charId) const {
+    int c = std::clamp(static_cast<int>(charId), 0, TOTAL_CHARS - 1);
+    return equippedSkin[static_cast<size_t>(c)];
+}
+
+bool SaveManager::equipSkin(CharacterId charId, int skinId) {
+    if (!isSkinUnlocked(charId, skinId)) return false;
+    int c = std::clamp(static_cast<int>(charId), 0, TOTAL_CHARS - 1);
+    equippedSkin[static_cast<size_t>(c)] = skinId;
+    return true;
+}
+
+bool SaveManager::buySkin(CharacterId charId, int skinId, std::string& outMsg) {
+    const auto& list = Cosmetics::getSkinsForCharacter(charId);
+    if (skinId < 0 || skinId >= static_cast<int>(list.size())) {
+        outMsg = "無效的造型編號";
+        return false;
+    }
+    const auto& info = list[static_cast<size_t>(skinId)];
+    if (isSkinUnlocked(charId, skinId)) {
+        equipSkin(charId, skinId);
+        outMsg = std::string("已切換裝備「") + info.name + "」！";
+        return true;
+    }
+    if (starCoins < info.price) {
+        outMsg = "星光幣不足！需要 " + std::to_string(info.price) + " ★G";
+        return false;
+    }
+    starCoins -= info.price;
+    int c = std::clamp(static_cast<int>(charId), 0, TOTAL_CHARS - 1);
+    unlockedSkinsMask[static_cast<size_t>(c)] |= (1u << skinId);
+    equippedSkin[static_cast<size_t>(c)] = skinId;
+    outMsg = std::string("已購買並裝備「") + info.name + "」！";
+    return true;
+}
+
+int SaveManager::cycleOwnedSkin(CharacterId charId, int delta) {
+    const auto& list = Cosmetics::getSkinsForCharacter(charId);
+    std::vector<int> owned;
+    for (const auto& s : list) {
+        if (isSkinUnlocked(charId, s.skinId)) owned.push_back(s.skinId);
+    }
+    if (owned.size() <= 1) return getEquippedSkin(charId);
+
+    int cur = getEquippedSkin(charId);
+    int pos = 0;
+    for (int i = 0; i < static_cast<int>(owned.size()); ++i) {
+        if (owned[static_cast<size_t>(i)] == cur) {
+            pos = i;
+            break;
+        }
+    }
+    int nextIdx = (pos + delta) % static_cast<int>(owned.size());
+    if (nextIdx < 0) nextIdx += static_cast<int>(owned.size());
+    int nextSkin = owned[static_cast<size_t>(nextIdx)];
+    equipSkin(charId, nextSkin);
+    return nextSkin;
+}
+
+bool SaveManager::isEmoteUnlocked(int emoteId) const {
+    if (emoteId < 0 || emoteId >= Cosmetics::TOTAL_EMOTES) return false;
+    return (unlockedEmotesMask & (1u << emoteId)) != 0u;
+}
+
+int SaveManager::getEquippedEmote(int slotIndex) const {
+    if (slotIndex < 0 || slotIndex >= Cosmetics::EMOTE_SLOTS) return 0;
+    return equippedEmotes[static_cast<size_t>(slotIndex)];
+}
+
+bool SaveManager::equipEmoteToSlot(int slotIndex, int emoteId) {
+    if (slotIndex < 0 || slotIndex >= Cosmetics::EMOTE_SLOTS) return false;
+    if (!isEmoteUnlocked(emoteId)) return false;
+    equippedEmotes[static_cast<size_t>(slotIndex)] = emoteId;
+    return true;
+}
+
+bool SaveManager::buyEmote(int emoteId, std::string& outMsg) {
+    if (emoteId < 0 || emoteId >= Cosmetics::TOTAL_EMOTES) {
+        outMsg = "無效的表情編號";
+        return false;
+    }
+    const auto& info = Cosmetics::getEmoteInfo(emoteId);
+    if (isEmoteUnlocked(emoteId)) {
+        outMsg = std::string("已擁有表情「") + info.name + "」";
+        return true;
+    }
+    if (starCoins < info.price) {
+        outMsg = "星光幣不足！需要 " + std::to_string(info.price) + " ★G";
+        return false;
+    }
+    starCoins -= info.price;
+    unlockedEmotesMask |= (1u << emoteId);
+    outMsg = std::string("已解鎖表情「") + info.name + "」！可裝備至 5~8 快捷鍵";
+    return true;
+}
+
 bool SaveManager::runSelfTest() {
     SaveManager sm;
     auto r1 = sm.recordChapterClear(1, 0.90f, 15000);
@@ -105,5 +242,16 @@ bool SaveManager::runSelfTest() {
     auto r2 = sm.recordChapterClear(1, 0.50f, 12000);
     bool ok2 = (!r2.firstTimeClear && !r2.newlyUnlockedNext && sm.getChapterStars(1) == 3 &&
                 sm.getChapterBestScore(1) == 15000);
-    return ok1 && ok2;
+
+    // Test Skin & Emote purchase + equipping + cycling
+    sm.addStarCoins(500);
+    std::string msg;
+    bool buySkinOk = sm.buySkin(CharacterId::USAGI, 1, msg) &&
+                     sm.isSkinUnlocked(CharacterId::USAGI, 1) &&
+                     sm.getEquippedSkin(CharacterId::USAGI) == 1 &&
+                     sm.cycleOwnedSkin(CharacterId::USAGI, 1) == 0 &&
+                     sm.cycleOwnedSkin(CharacterId::USAGI, 1) == 1;
+    bool buyEmoteOk = sm.buyEmote(4, msg) && sm.isEmoteUnlocked(4) &&
+                      sm.equipEmoteToSlot(0, 4) && sm.getEquippedEmote(0) == 4;
+    return ok1 && ok2 && buySkinOk && buyEmoteOk;
 }

@@ -23,6 +23,7 @@ void Player::setCharacter(CharacterId id) {
 }
 
 void Player::update(float dt) {
+    emoteBubble.update(dt);
     if (fireTimer > 0.0f) fireTimer = std::max(0.0f, fireTimer - dt);
     if (dashCooldownTimer > 0.0f) dashCooldownTimer = std::max(0.0f, dashCooldownTimer - dt);
     if (skillCooldownTimer > 0.0f) skillCooldownTimer = std::max(0.0f, skillCooldownTimer - dt);
@@ -135,7 +136,7 @@ void Player::renderWithSprite(SDL_Renderer* renderer, const TextureManager& text
         spriteAlpha = 135;
     }
 
-    if (!textures.drawSprite(renderer, profile.spriteKey, {pos.x, pos.y + bobY}, 66.0f, 66.0f, tiltDeg, facingRight, spriteAlpha)) {
+    if (!textures.drawCharacterSprite(renderer, profile.id, skinId, {pos.x, pos.y + bobY}, 66.0f, 66.0f, tiltDeg, facingRight, spriteAlpha)) {
         render(renderer);
     }
 
