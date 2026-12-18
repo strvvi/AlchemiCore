@@ -410,6 +410,50 @@ void DuelManager::triggerFighterSkill(DuelFighterState& attacker,
         if (enemyHero.respawnTimer <= 0.0f && Vec2::distSq(pPos, enemyHero.hero.getPos()) <= usagiRad * usagiRad) {
             resolveElementOnHero(enemyHero, attacker, ElementType::ELECTRIC, dmg * 1.35f, (enemyHero.hero.getPos() - pPos).normalized(), audio);
         }
+    } else if (prof.id == CharacterId::RAKKO) {
+        Vec2 aim = attacker.hero.getAimDir();
+        Vec2 endPos = pPos + aim * 280.0f;
+        particles.spawnLaserBeam(pPos, endPos, {255, 215, 95, 255}, 0.32f);
+        Vec2 seg = endPos - pPos;
+        float segLenSq = std::max(1.0f, seg.lengthSq());
+        for (auto& m : minions) {
+            if (!m.alive || m.team == attacker.team) continue;
+            float t = std::clamp(Vec2::dot(m.pos - pPos, seg) / segLenSq, 0.0f, 1.0f);
+            if (Vec2::distSq(m.pos, pPos + seg * t) <= 68.0f * 68.0f) {
+                resolveElementOnMinion(m, attacker, ElementType::ELECTRIC, dmg * 1.45f, aim, audio);
+            }
+        }
+        if (enemyHero.respawnTimer <= 0.0f) {
+            float t = std::clamp(Vec2::dot(enemyHero.hero.getPos() - pPos, seg) / segLenSq, 0.0f, 1.0f);
+            if (Vec2::distSq(enemyHero.hero.getPos(), pPos + seg * t) <= 68.0f * 68.0f) {
+                resolveElementOnHero(enemyHero, attacker, ElementType::ELECTRIC, dmg * 1.45f, aim, audio);
+            }
+        }
+    } else if (prof.id == CharacterId::KURIMANJU) {
+        attacker.hero.heal(30.0f);
+        if (!friendlyTower.isDestroyed()) friendlyTower.hp = std::min(friendlyTower.maxHp, friendlyTower.hp + 20.0f);
+        particles.spawnShockwave(pPos, radius, Constants::COLOR_ACID, {220, 170, 95, 255}, 0.40f);
+        for (auto& m : minions) {
+            if (m.alive && m.team != attacker.team && Vec2::distSq(pPos, m.pos) <= radius * radius) {
+                m.slowTimer = 2.8f;
+                resolveElementOnMinion(m, attacker, ElementType::ACID, dmg * 0.85f, {1.0f, 0.0f}, audio);
+            }
+        }
+        if (enemyHero.respawnTimer <= 0.0f && Vec2::distSq(pPos, enemyHero.hero.getPos()) <= radius * radius) {
+            enemyHero.slowTimer = 2.8f;
+            resolveElementOnHero(enemyHero, attacker, ElementType::ACID, dmg * 0.85f, {1.0f, 0.0f}, audio);
+        }
+    } else if (prof.id == CharacterId::SHISA) {
+        float shisaRad = 205.0f * attacker.hero.getReactionRadiusMult();
+        particles.spawnShockwave(pPos, shisaRad, Constants::COLOR_FIRE, Constants::COLOR_ELECTRIC, 0.38f);
+        for (auto& m : minions) {
+            if (m.alive && m.team != attacker.team && Vec2::distSq(pPos, m.pos) <= shisaRad * shisaRad) {
+                resolveElementOnMinion(m, attacker, ElementType::FIRE, dmg * 1.25f, (m.pos - pPos).normalized(), audio);
+            }
+        }
+        if (enemyHero.respawnTimer <= 0.0f && Vec2::distSq(pPos, enemyHero.hero.getPos()) <= shisaRad * shisaRad) {
+            resolveElementOnHero(enemyHero, attacker, ElementType::FIRE, dmg * 1.25f, (enemyHero.hero.getPos() - pPos).normalized(), audio);
+        }
     } else {
         // Momonga: Self protective invuln + enemy vulnerability
         attacker.hero.heal(22.0f);
@@ -1436,7 +1480,7 @@ void DuelManager::applySnapshot(const NetDuelSnapshot& snap, AudioManager& audio
     redTower.maxHp = snap.redTowerMaxHp;
 
     if (snap.cutInActive) {
-        const CharacterProfile& cp = getCharacterProfile(static_cast<CharacterId>(std::min<uint8_t>(snap.cutInCharId, 3)));
+        const CharacterProfile& cp = getCharacterProfile(static_cast<CharacterId>(std::min<uint8_t>(snap.cutInCharId, CHARACTER_COUNT - 1)));
         activeCutIn.active = true;
         activeCutIn.maxDuration = 0.65f;
         activeCutIn.timer = snap.cutInTimer;
@@ -1449,7 +1493,7 @@ void DuelManager::applySnapshot(const NetDuelSnapshot& snap, AudioManager& audio
     }
 
     auto unpackFighter = [](const NetFighterSnap& src, DuelFighterState& dst) {
-        CharacterId cid = static_cast<CharacterId>(std::min<uint8_t>(src.charId, 3));
+        CharacterId cid = static_cast<CharacterId>(std::min<uint8_t>(src.charId, CHARACTER_COUNT - 1));
         if (dst.hero.getProfile().id != cid) {
             dst.hero.setCharacter(cid);
         }

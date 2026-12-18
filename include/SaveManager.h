@@ -18,7 +18,7 @@ struct ChapterClearReward {
 class SaveManager {
 public:
     static constexpr int TOTAL_CHAPTERS = 10;
-    static constexpr int TOTAL_CHARS = 4;
+    static constexpr int TOTAL_CHARS = CHARACTER_COUNT;
 
     SaveManager();
 
@@ -59,8 +59,8 @@ private:
     std::array<int, TOTAL_CHAPTERS> chapterBestScore{};
 
     // Cosmetics persistence
-    std::array<uint32_t, TOTAL_CHARS> unlockedSkinsMask{1u, 1u, 1u, 1u};
-    std::array<int, TOTAL_CHARS> equippedSkin{0, 0, 0, 0};
+    std::array<uint32_t, TOTAL_CHARS> unlockedSkinsMask{1u, 1u, 1u, 1u, 1u, 1u, 1u};
+    std::array<int, TOTAL_CHARS> equippedSkin{0, 0, 0, 0, 0, 0, 0};
     uint32_t unlockedEmotesMask = 0x0Fu; // Emotes 0..3 unlocked by default
     std::array<int, Cosmetics::EMOTE_SLOTS> equippedEmotes{0, 1, 2, 3};
 };

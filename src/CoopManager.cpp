@@ -234,6 +234,57 @@ void CoopManager::triggerPlayerSkill(CoopFighterState& f, AudioManager& audio) {
                 }
             }
         }
+    } else if (prof.id == CharacterId::RAKKO) {
+        Vec2 aim = f.hero.getAimDir();
+        Vec2 endPos = pPos + aim * (320.0f * f.hero.getReactionRadiusMult());
+        particles.spawnLaserBeam(pPos, endPos, {255, 215, 95, 255}, 0.34f);
+        recordNetEffect(1, ElementType::ELECTRIC, pPos.x + aim.x * 110.0f, pPos.y + aim.y * 110.0f, 130.0f, 0.0f);
+        Vec2 seg = endPos - pPos;
+        float segLenSq = std::max(1.0f, seg.lengthSq());
+        for (auto& e : enemies) {
+            if (!e || !e->isAlive()) continue;
+            float t = std::clamp(Vec2::dot(e->getPos() - pPos, seg) / segLenSq, 0.0f, 1.0f);
+            Vec2 closest = pPos + seg * t;
+            float hitW = 68.0f + e->getRadius();
+            if (Vec2::distSq(e->getPos(), closest) <= hitW * hitW) {
+                e->applyKnockback(aim * 340.0f);
+                if (e->takeDamage(dmg * 1.55f, true)) {
+                    score += e->getScoreValue() * 2;
+                    awardSplitKillGold(static_cast<int>(std::round(e->getGoldValue() * 1.3f)), f.index, e->getPos(), audio);
+                }
+            }
+        }
+    } else if (prof.id == CharacterId::KURIMANJU) {
+        f.hero.heal(30.0f);
+        reactor.heal(20.0f);
+        particles.spawnShockwave(pPos, rad, Constants::COLOR_ACID, {220, 170, 95, 255}, 0.42f);
+        recordNetEffect(1, ElementType::ACID, pPos.x, pPos.y, rad, 0.0f);
+        for (auto& e : enemies) {
+            if (!e || !e->isAlive()) continue;
+            if (Vec2::distSq(pPos, e->getPos()) <= rad * rad) {
+                e->applyElement(ElementType::ACID);
+                e->applySlow(3.0f);
+                e->applyVulnerable(4.5f);
+                if (e->takeDamage(dmg * 0.85f, true)) {
+                    score += e->getScoreValue() * 2;
+                    awardSplitKillGold(static_cast<int>(std::round(e->getGoldValue() * 1.3f)), f.index, e->getPos(), audio);
+                }
+            }
+        }
+    } else if (prof.id == CharacterId::SHISA) {
+        float shisaRad = 225.0f * f.hero.getReactionRadiusMult();
+        particles.spawnShockwave(pPos, shisaRad, Constants::COLOR_FIRE, Constants::COLOR_ELECTRIC, 0.40f);
+        recordNetEffect(1, ElementType::FIRE, pPos.x, pPos.y, shisaRad, 0.0f);
+        for (auto& e : enemies) {
+            if (!e || !e->isAlive()) continue;
+            if (Vec2::distSq(pPos, e->getPos()) <= shisaRad * shisaRad) {
+                e->applyElement(ElementType::FIRE);
+                if (e->takeDamage(dmg * 1.30f, true)) {
+                    score += e->getScoreValue() * 2;
+                    awardSplitKillGold(static_cast<int>(std::round(e->getGoldValue() * 1.3f)), f.index, e->getPos(), audio);
+                }
+            }
+        }
     } else {
         reactor.activateShield(3.0f);
         f.hero.heal(22.0f);
@@ -1071,7 +1122,7 @@ void CoopManager::applySnapshot(const NetCoopSnapshot& snap, AudioManager& audio
     if (snap.reactorShielded) reactor.activateShield(0.25f);
 
     if (snap.cutInActive) {
-        const CharacterProfile& cp = getCharacterProfile(static_cast<CharacterId>(std::min<uint8_t>(snap.cutInCharId, 3)));
+        const CharacterProfile& cp = getCharacterProfile(static_cast<CharacterId>(std::min<uint8_t>(snap.cutInCharId, CHARACTER_COUNT - 1)));
         activeCutIn.active = true;
         activeCutIn.maxDuration = 0.68f;
         activeCutIn.timer = snap.cutInTimer;
@@ -1084,7 +1135,7 @@ void CoopManager::applySnapshot(const NetCoopSnapshot& snap, AudioManager& audio
     }
 
     auto unpackFighter = [](const NetFighterSnap& src, CoopFighterState& dst) {
-        CharacterId cid = static_cast<CharacterId>(std::min<uint8_t>(src.charId, 3));
+        CharacterId cid = static_cast<CharacterId>(std::min<uint8_t>(src.charId, CHARACTER_COUNT - 1));
         if (dst.hero.getProfile().id != cid) dst.hero.setCharacter(cid);
         dst.hero.setSkin(static_cast<int>(src.skinId));
         if (src.activeEmote >= 1 && src.activeEmote <= Cosmetics::TOTAL_EMOTES) {

@@ -35,8 +35,14 @@ enum class CharacterId {
     CHIIKAWA = 0,
     HACHIWARE,
     USAGI,
-    MOMONGA
+    MOMONGA,
+    RAKKO,      // 海獺師傅
+    KURIMANJU,  // 栗子饅頭
+    SHISA,      // 獅薩
+    COUNT
 };
+
+constexpr int CHARACTER_COUNT = static_cast<int>(CharacterId::COUNT);
 
 enum class EquipmentId {
     ATTACK_SPEED = 0,   // 攻速護腕：攻速 +18%

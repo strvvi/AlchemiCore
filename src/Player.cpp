@@ -396,7 +396,7 @@ void Player::reset() {
     moveSpeedMult = profile.moveSpeedMult + sk.bonusMoveSpeedMult;
     reactionRadiusMult = profile.reactionRadiusMult + sk.bonusReactionRad;
     damageMult = profile.damageMult + sk.bonusDamageMult;
-    critChance = sk.bonusCritChance;
+    critChance = std::clamp(profile.baseCritChance + sk.bonusCritChance, 0.0f, 0.95f);
     cooldownMult = std::max(0.25f, profile.cooldownMult - sk.bonusCooldownRed);
     extraChainJumps = profile.extraChainJumps;
     multishotLevel = 0;

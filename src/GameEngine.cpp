@@ -6,8 +6,10 @@
 #include <algorithm>
 #include <cmath>
 #include <fstream>
+#include <iomanip>
 #include <iostream>
 #include <numeric>
+#include <sstream>
 #include <string>
 
 GameEngine::GameEngine(const EngineConfig& cfg) : config(cfg) {}
@@ -517,6 +519,87 @@ void GameEngine::triggerCharacterSkill() {
             }
             break;
         }
+        case CharacterId::RAKKO: {
+            // Piercing golden sword-wave toward cursor + strong knockback!
+            const Vec2 aim = player.getAimDir();
+            const float range = 340.0f * player.getReactionRadiusMult();
+            const Vec2 endPos = pPos + aim * range;
+            const float dmg = 92.0f * player.getDamageMult();
+
+            particles.spawnLaserBeam(pPos, endPos, {255, 215, 95, 255}, 0.34f);
+            particles.spawnShockwave(pPos + aim * 120.0f, 125.0f, {255, 215, 95, 255}, Constants::COLOR_WHITE, 0.30f);
+            particles.spawnBurst(endPos, 22, {255, 215, 95, 255}, 90.0f, 290.0f, 0.20f, 0.45f, 4.2f);
+            particles.spawnFloatingText(pPos + Vec2{0.0f, -30.0f}, "討伐劍氣斬！", {255, 220, 95, 255}, 2, 1.0f);
+            addScreenShake(7.5f, 0.22f);
+            audioManager.playSfx("electro");
+
+            Vec2 seg = endPos - pPos;
+            float segLenSq = std::max(1.0f, seg.lengthSq());
+            for (auto& e : enemies) {
+                if (!e || !e->isAlive()) continue;
+                float t = std::clamp(Vec2::dot(e->getPos() - pPos, seg) / segLenSq, 0.0f, 1.0f);
+                Vec2 closest = pPos + seg * t;
+                float hitW = 68.0f + e->getRadius();
+                if (Vec2::distSq(e->getPos(), closest) <= hitW * hitW) {
+                    e->applyKnockback(aim * 360.0f);
+                    if (e->takeDamage(dmg, true)) {
+                        score += e->getScoreValue() * 2;
+                        shopManager.addGold(e->getGoldValue());
+                    }
+                }
+            }
+            break;
+        }
+        case CharacterId::KURIMANJU: {
+            // Cheers! Heal Hero +30 & Reactor +20, corrode & slow nearby enemies!
+            player.heal(30.0f);
+            reactor.heal(20.0f);
+            const float radius = 230.0f * player.getReactionRadiusMult();
+            const float dmg = 38.0f * player.getDamageMult();
+            particles.spawnShockwave(pPos, radius, Constants::COLOR_ACID, {220, 170, 95, 255}, 0.42f);
+            particles.spawnBurst(pPos, 20, Constants::COLOR_ACID, 70.0f, 220.0f, 0.24f, 0.52f, 4.0f);
+            particles.spawnFloatingText(pPos + Vec2{0.0f, -30.0f}, "哈啊～乾杯回復！", Constants::COLOR_ACID, 2, 1.05f);
+            addScreenShake(4.5f, 0.16f);
+            audioManager.playSfx("wave");
+
+            for (auto& e : enemies) {
+                if (!e || !e->isAlive()) continue;
+                float rSum = radius + e->getRadius();
+                if (Vec2::distSq(pPos, e->getPos()) <= rSum * rSum) {
+                    e->applyElement(ElementType::ACID);
+                    e->applySlow(3.0f);
+                    e->applyVulnerable(4.5f);
+                    if (e->takeDamage(dmg, true)) {
+                        score += e->getScoreValue() * 2;
+                        shopManager.addGold(e->getGoldValue());
+                    }
+                }
+            }
+            break;
+        }
+        case CharacterId::SHISA: {
+            // Dual-element Fire + Electric lion roar nova!
+            const float radius = 230.0f * player.getReactionRadiusMult();
+            const float dmg = 68.0f * player.getDamageMult();
+            particles.spawnShockwave(pPos, radius, Constants::COLOR_FIRE, Constants::COLOR_ELECTRIC, 0.40f);
+            particles.spawnBurst(pPos, 26, {255, 145, 65, 255}, 95.0f, 300.0f, 0.22f, 0.50f, 4.4f);
+            particles.spawnFloatingText(pPos + Vec2{0.0f, -30.0f}, "獅吼火雷爆！", {255, 165, 75, 255}, 2, 1.0f);
+            addScreenShake(7.5f, 0.22f);
+            audioManager.playSfx("combust");
+
+            for (auto& e : enemies) {
+                if (!e || !e->isAlive()) continue;
+                float rSum = radius + e->getRadius();
+                if (Vec2::distSq(pPos, e->getPos()) <= rSum * rSum) {
+                    e->applyElement(ElementType::FIRE);
+                    if (e->takeDamage(dmg, true)) {
+                        score += e->getScoreValue() * 2;
+                        shopManager.addGold(e->getGoldValue());
+                    }
+                }
+            }
+            break;
+        }
         case CharacterId::MOMONGA:
         default: {
             reactor.activateShield(4.5f);
@@ -925,6 +1008,8 @@ int GameEngine::run() {
                 projectilesSpawned > 0 && enemiesSpawned > 0 && rs.totalReactions >= 6) ? 0 : 1;
     }
 
+    botBridge.start();
+
     Uint64 lastCounter = SDL_GetPerformanceCounter();
     const double freq = static_cast<double>(SDL_GetPerformanceFrequency());
 
@@ -935,6 +1020,7 @@ int GameEngine::run() {
         float dt = std::min(rawDt, Constants::MAX_DT);
 
         handleEvents();
+        updateBotBridge(dt);
         update(dt);
         render();
         ++frameCount;
@@ -1013,10 +1099,10 @@ void GameEngine::handleEvents() {
                             networkManager.connectToHost(netIpInput);
                             audioManager.playSfx("buy");
                         }
-                    } else if (p1Idx >= 0 && p1Idx <= 3 && coopIsHost) {
+                    } else if (p1Idx >= 0 && p1Idx < CHARACTER_COUNT && coopIsHost) {
                         coopP1Char = static_cast<CharacterId>(p1Idx);
                         audioManager.playSfx("buy");
-                    } else if (p2Idx >= 0 && p2Idx <= 3 && !coopIsHost) {
+                    } else if (p2Idx >= 0 && p2Idx < CHARACTER_COUNT && !coopIsHost) {
                         coopP2Char = static_cast<CharacterId>(p2Idx);
                         audioManager.playSfx("buy");
                     } else if (uiManager.hitTestDuelStartButton(mouseLogicalPos)) {
@@ -1061,10 +1147,10 @@ void GameEngine::handleEvents() {
                             networkManager.connectToHost(netIpInput);
                             audioManager.playSfx("buy");
                         }
-                    } else if (p1Idx >= 0 && p1Idx <= 3 && duelMode != DuelMode::NET_CLIENT) {
+                    } else if (p1Idx >= 0 && p1Idx < CHARACTER_COUNT && duelMode != DuelMode::NET_CLIENT) {
                         duelP1Char = static_cast<CharacterId>(p1Idx);
                         audioManager.playSfx("buy");
-                    } else if (p2Idx >= 0 && p2Idx <= 3 && duelMode != DuelMode::NET_HOST) {
+                    } else if (p2Idx >= 0 && p2Idx < CHARACTER_COUNT && duelMode != DuelMode::NET_HOST) {
                         duelP2Char = static_cast<CharacterId>(p2Idx);
                         audioManager.playSfx("buy");
                     } else if (uiManager.hitTestDuelStartButton(mouseLogicalPos)) {
@@ -1110,7 +1196,7 @@ void GameEngine::handleEvents() {
                         audioManager.playSfx("buy");
                     } else {
                         int card = uiManager.hitTestCharacterCard(mouseLogicalPos);
-                        if (card >= 0 && card <= 3) {
+                        if (card >= 0 && card < CHARACTER_COUNT) {
                             selectedCharacter = static_cast<CharacterId>(card);
                             selectedWorldChapter = std::clamp(selectedWorldChapter, 1, saveManager.getMaxUnlockedChapter());
                             state = GameState::WORLD_MAP;
@@ -1270,16 +1356,16 @@ void GameEngine::handleEvents() {
                     enterCoopSelect(!coopIsHost);
                     audioManager.playSfx("buy");
                 } else if (key == SDLK_a && coopIsHost) {
-                    coopP1Char = static_cast<CharacterId>((static_cast<int>(coopP1Char) + 3) % 4);
+                    coopP1Char = static_cast<CharacterId>((static_cast<int>(coopP1Char) + CHARACTER_COUNT - 1) % CHARACTER_COUNT);
                     audioManager.playSfx("buy");
                 } else if (key == SDLK_d && coopIsHost) {
-                    coopP1Char = static_cast<CharacterId>((static_cast<int>(coopP1Char) + 1) % 4);
+                    coopP1Char = static_cast<CharacterId>((static_cast<int>(coopP1Char) + 1) % CHARACTER_COUNT);
                     audioManager.playSfx("buy");
                 } else if (key == SDLK_LEFT && !coopIsHost) {
-                    coopP2Char = static_cast<CharacterId>((static_cast<int>(coopP2Char) + 3) % 4);
+                    coopP2Char = static_cast<CharacterId>((static_cast<int>(coopP2Char) + CHARACTER_COUNT - 1) % CHARACTER_COUNT);
                     audioManager.playSfx("buy");
                 } else if (key == SDLK_RIGHT && !coopIsHost) {
-                    coopP2Char = static_cast<CharacterId>((static_cast<int>(coopP2Char) + 1) % 4);
+                    coopP2Char = static_cast<CharacterId>((static_cast<int>(coopP2Char) + 1) % CHARACTER_COUNT);
                     audioManager.playSfx("buy");
                 } else if (key == SDLK_SPACE || key == SDLK_RETURN || key == SDLK_KP_ENTER) {
                     if (!coopIsHost) {
@@ -1353,16 +1439,16 @@ void GameEngine::handleEvents() {
                     setDuelMode(static_cast<DuelMode>((static_cast<int>(duelMode) + 1) % 4));
                     audioManager.playSfx("buy");
                 } else if (key == SDLK_a && duelMode != DuelMode::NET_CLIENT) {
-                    duelP1Char = static_cast<CharacterId>((static_cast<int>(duelP1Char) + 3) % 4);
+                    duelP1Char = static_cast<CharacterId>((static_cast<int>(duelP1Char) + CHARACTER_COUNT - 1) % CHARACTER_COUNT);
                     audioManager.playSfx("buy");
                 } else if (key == SDLK_d && duelMode != DuelMode::NET_CLIENT) {
-                    duelP1Char = static_cast<CharacterId>((static_cast<int>(duelP1Char) + 1) % 4);
+                    duelP1Char = static_cast<CharacterId>((static_cast<int>(duelP1Char) + 1) % CHARACTER_COUNT);
                     audioManager.playSfx("buy");
                 } else if (key == SDLK_LEFT && duelMode != DuelMode::NET_HOST) {
-                    duelP2Char = static_cast<CharacterId>((static_cast<int>(duelP2Char) + 3) % 4);
+                    duelP2Char = static_cast<CharacterId>((static_cast<int>(duelP2Char) + CHARACTER_COUNT - 1) % CHARACTER_COUNT);
                     audioManager.playSfx("buy");
                 } else if (key == SDLK_RIGHT && duelMode != DuelMode::NET_HOST) {
-                    duelP2Char = static_cast<CharacterId>((static_cast<int>(duelP2Char) + 1) % 4);
+                    duelP2Char = static_cast<CharacterId>((static_cast<int>(duelP2Char) + 1) % CHARACTER_COUNT);
                     audioManager.playSfx("buy");
                 } else if (key == SDLK_SPACE || key == SDLK_RETURN || key == SDLK_KP_ENTER) {
                     if (duelMode == DuelMode::NET_CLIENT) {
@@ -1428,7 +1514,7 @@ void GameEngine::handleEvents() {
                 if (key == SDLK_ESCAPE || key == SDLK_h || key == SDLK_m) state = GameState::MENU;
                 else if (key == SDLK_SPACE || key == SDLK_RETURN) state = GameState::CHAR_SELECT;
             } else if (state == GameState::CHAR_SELECT) {
-                if (key >= SDLK_1 && key <= SDLK_4) {
+                if (key >= SDLK_1 && key <= SDLK_7) {
                     selectedCharacter = static_cast<CharacterId>(key - SDLK_1);
                     selectedWorldChapter = std::clamp(selectedWorldChapter, 1, saveManager.getMaxUnlockedChapter());
                     state = GameState::WORLD_MAP;
@@ -2261,6 +2347,7 @@ void GameEngine::resetGame() {
 }
 
 void GameEngine::shutdown() {
+    botBridge.stop();
     SDL_StopTextInput();
     networkManager.disconnect();
     projectiles.clear();
@@ -2285,5 +2372,229 @@ void GameEngine::shutdown() {
     if (initialized) {
         SDL_Quit();
         initialized = false;
+    }
+}
+
+namespace {
+const char* gameStateToString(GameState st) {
+    switch (st) {
+        case GameState::MENU:          return "MENU";
+        case GameState::HOW_TO_PLAY:   return "HOW_TO_PLAY";
+        case GameState::CHAR_SELECT:   return "CHAR_SELECT";
+        case GameState::WORLD_MAP:     return "WORLD_MAP";
+        case GameState::COSMETIC_SHOP: return "COSMETIC_SHOP";
+        case GameState::PLAYING:       return "PLAYING";
+        case GameState::SHOP:          return "SHOP";
+        case GameState::CHAPTER_CLEAR: return "CHAPTER_CLEAR";
+        case GameState::PAUSED:        return "PAUSED";
+        case GameState::GAME_OVER:     return "GAME_OVER";
+        case GameState::VICTORY:       return "VICTORY";
+        case GameState::DUEL_SELECT:   return "DUEL_SELECT";
+        case GameState::DUEL_PLAYING:  return "DUEL_PLAYING";
+        case GameState::DUEL_OVER:     return "DUEL_OVER";
+        case GameState::COOP_SELECT:   return "COOP_SELECT";
+        case GameState::COOP_PLAYING:  return "COOP_PLAYING";
+        case GameState::COOP_OVER:     return "COOP_OVER";
+        default:                       return "UNKNOWN";
+    }
+}
+} // namespace
+
+std::string GameEngine::buildBotStateJson() const {
+    std::ostringstream oss;
+    oss << std::fixed << std::setprecision(1);
+    oss << "{\"frame\":" << frameCount
+        << ",\"state\":\"" << gameStateToString(state) << "\""
+        << ",\"chapter\":" << waveManager.getCurrentChapter()
+        << ",\"subStage\":" << waveManager.getCurrentSubStage()
+        << ",\"wave\":" << waveManager.getCurrentWave()
+        << ",\"timeRemaining\":" << waveManager.getTimeRemaining()
+        << ",\"score\":" << score
+        << ",\"gold\":" << shopManager.getGold()
+        << ",\"hardMode\":" << (hardMode ? "true" : "false")
+        << ",\"player\":{"
+        << "\"x\":" << player.getPos().x
+        << ",\"y\":" << player.getPos().y
+        << ",\"hp\":" << player.getHp()
+        << ",\"maxHp\":" << player.getMaxHp()
+        << ",\"r\":" << player.getRadius()
+        << ",\"elem\":" << static_cast<int>(player.getCurrentElement())
+        << ",\"canFire\":" << (player.canFire() ? "true" : "false")
+        << ",\"canSkill\":" << (player.canUseSkill() ? "true" : "false")
+        << ",\"skillCd\":" << player.getSkillCooldownTimer()
+        << ",\"dashCd\":" << player.getDashCooldownTimer()
+        << ",\"dashing\":" << (player.isDashing() ? "true" : "false")
+        << ",\"invuln\":" << (player.isInvulnerable() ? "true" : "false")
+        << ",\"incap\":" << (player.isIncapacitated() ? "true" : "false")
+        << "}"
+        << ",\"reactor\":{"
+        << "\"x\":" << reactor.getPos().x
+        << ",\"y\":" << reactor.getPos().y
+        << ",\"hp\":" << reactor.getHp()
+        << ",\"maxHp\":" << reactor.getMaxHp()
+        << ",\"shield\":" << (reactor.hasShield() ? "true" : "false")
+        << "}";
+
+    oss << ",\"enemies\":[";
+    bool first = true;
+    for (const auto& e : enemies) {
+        if (!e || !e->isAlive()) continue;
+        if (!first) oss << ",";
+        first = false;
+        oss << "{\"x\":" << e->getPos().x
+            << ",\"y\":" << e->getPos().y
+            << ",\"vx\":" << e->getVel().x
+            << ",\"vy\":" << e->getVel().y
+            << ",\"r\":" << e->getRadius()
+            << ",\"hp\":" << e->getHp()
+            << ",\"maxHp\":" << e->getMaxHp()
+            << ",\"elem\":" << static_cast<int>(e->getAttachedElement())
+            << ",\"boss\":" << (e->isBoss() ? "true" : "false")
+            << ",\"rift\":" << (e->isRift() ? "true" : "false")
+            << ",\"type\":\"" << e->getTypeName() << "\"}";
+    }
+    oss << "]";
+
+    oss << ",\"enemyProjectiles\":[";
+    first = true;
+    for (const auto& p : projectiles) {
+        if (!p || !p->isAlive() || !p->isEnemyProjectile()) continue;
+        if (!first) oss << ",";
+        first = false;
+        oss << "{\"x\":" << p->getPos().x
+            << ",\"y\":" << p->getPos().y
+            << ",\"vx\":" << p->getVel().x
+            << ",\"vy\":" << p->getVel().y
+            << ",\"r\":" << p->getRadius() << "}";
+    }
+    oss << "]";
+
+    oss << ",\"hazards\":[";
+    first = true;
+    for (const auto& hz : particles.getHazardZones()) {
+        if (hz.detonated) continue;
+        if (!first) oss << ",";
+        first = false;
+        oss << "{\"x\":" << hz.center.x
+            << ",\"y\":" << hz.center.y
+            << ",\"r\":" << hz.radius
+            << ",\"timer\":" << hz.timer << "}";
+    }
+    oss << "]";
+
+    oss << ",\"powerUps\":[";
+    first = true;
+    for (const auto& pu : powerUps) {
+        if (!pu || !pu->isAlive()) continue;
+        if (!first) oss << ",";
+        first = false;
+        oss << "{\"x\":" << pu->getPos().x
+            << ",\"y\":" << pu->getPos().y
+            << ",\"r\":" << pu->getRadius() << "}";
+    }
+    oss << "]";
+
+    oss << ",\"shop\":{\"clutchEquipped\":" << static_cast<int>(shopManager.getEquippedClutchGear())
+        << ",\"clutchCds\":["
+        << shopManager.getClutchCooldownRemaining(ClutchGearId::REVIVE_ARMOR) << ","
+        << shopManager.getClutchCooldownRemaining(ClutchGearId::DEATH_DEFIANCE) << ","
+        << shopManager.getClutchCooldownRemaining(ClutchGearId::STASIS_SHIELD) << "]"
+        << ",\"items\":[";
+    const auto& items = shopManager.getItems();
+    for (size_t i = 0; i < items.size(); ++i) {
+        if (i > 0) oss << ",";
+        oss << "{\"idx\":" << i
+            << ",\"level\":" << items[i].level
+            << ",\"maxLevel\":" << items[i].maxLevel
+            << ",\"cost\":" << items[i].getCurrentCost()
+            << ",\"canAfford\":" << (shopManager.canAfford(static_cast<int>(i)) ? "true" : "false") << "}";
+    }
+    oss << "]}}";
+    return oss.str();
+}
+
+void GameEngine::updateBotBridge(float dt) {
+    botBridge.poll(dt);
+    if (!botBridge.isClientConnected()) return;
+
+    // Stream game state at 30 Hz (every 2 frames) to the external bot
+    if (frameCount % 2 == 0) {
+        botBridge.sendStateJson(buildBotStateJson());
+    }
+
+    if (!botBridge.isBotControlling()) return;
+
+    const BotCommand cmd = botBridge.getCommand();
+    botBridge.clearOneShotActions();
+
+    // Handle discrete state transitions
+    if (cmd.reqStart && (state == GameState::MENU || state == GameState::CHAR_SELECT ||
+                         state == GameState::WORLD_MAP || state == GameState::GAME_OVER ||
+                         state == GameState::VICTORY)) {
+        int cIdx = std::clamp(cmd.startChar, 0, 3);
+        int ch = std::clamp(cmd.startChapter, 1, WaveManager::MAX_CHAPTERS);
+        selectedCharacter = static_cast<CharacterId>(cIdx);
+        selectedWorldChapter = ch;
+        startNewRun(selectedCharacter, selectedWorldChapter);
+        return;
+    }
+
+    if (state == GameState::SHOP) {
+        if (cmd.reqBuySlot >= 0) {
+            shopSellMode = false;
+            buyOrSellShopItem(cmd.reqBuySlot);
+        }
+        if (cmd.reqBuyClutch >= 0) {
+            buyClutchItem(cmd.reqBuyClutch);
+        }
+        if (cmd.reqSwapClutch >= 0) {
+            if (shopManager.getEquippedClutchGear() != ClutchGearId::NONE) {
+                sellClutchItem();
+            }
+            buyClutchItem(cmd.reqSwapClutch);
+        }
+        if (cmd.reqCloseShop) {
+            closeShop();
+        }
+        return;
+    }
+
+    if (state == GameState::CHAPTER_CLEAR) {
+        if (cmd.reqNextChapter) {
+            advanceToNextChapter();
+        }
+        return;
+    }
+
+    if (state == GameState::PLAYING) {
+        if (cmd.reqSwapClutch >= 0) {
+            if (shopManager.getEquippedClutchGear() != ClutchGearId::NONE) {
+                sellClutchItem();
+            }
+            buyClutchItem(cmd.reqSwapClutch);
+        }
+
+        player.setMoveInput({cmd.moveX, cmd.moveY});
+        mouseLogicalPos = {cmd.aimX, cmd.aimY};
+        player.setAimTarget(mouseLogicalPos);
+
+        if (cmd.element >= 1 && cmd.element <= 4) {
+            player.setElement(static_cast<ElementType>(cmd.element));
+        }
+        if (cmd.dash) {
+            if (player.tryDash()) {
+                audioManager.playSfx("dash");
+                particles.spawnBurst(player.getPos(), 10, player.getProfile().accentColor, 60.0f, 180.0f, 0.14f, 0.28f, 3.2f);
+            }
+        }
+        if (cmd.skill) {
+            triggerCharacterSkill();
+        }
+        if (cmd.stasis) {
+            tryActivateStasis();
+        }
+        if (cmd.fire) {
+            fireSingleShot();
+        }
     }
 }

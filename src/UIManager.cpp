@@ -890,23 +890,21 @@ void UIManager::renderMenu(SDL_Renderer* renderer,
     meta << "星光幣：" << save.getStarCoins() << " ★G";
     drawText(renderer, meta.str(), Constants::SCREEN_WIDTH / 2, 188, {196, 128, 22, 255}, 2, true);
 
-    // Showcase all 4 cute Chiikawa heroes (with their equipped skins!) bobbing happily in the center!
-    constexpr CharacterId ids[4] = {
-        CharacterId::CHIIKAWA, CharacterId::HACHIWARE, CharacterId::USAGI, CharacterId::MOMONGA
-    };
-    for (int i = 0; i < 4; ++i) {
-        CharacterProfile p = getCharacterProfile(ids[i]);
-        int eqSkin = save.getEquippedSkin(ids[i]);
-        float cx = Constants::CENTER_X - 285.0f + static_cast<float>(i) * 190.0f;
-        float bob = std::sin(menuTime * 3.2f + static_cast<float>(i) * 1.1f) * 6.0f;
+    // Showcase all 7 cute heroes (with their equipped skins!) bobbing happily in the center!
+    for (int i = 0; i < CHARACTER_COUNT; ++i) {
+        CharacterId cid = static_cast<CharacterId>(i);
+        CharacterProfile p = getCharacterProfile(cid);
+        int eqSkin = save.getEquippedSkin(cid);
+        float cx = Constants::CENTER_X - 384.0f + static_cast<float>(i) * 128.0f;
+        float bob = std::sin(menuTime * 3.2f + static_cast<float>(i) * 0.9f) * 5.0f;
         Vec2 pos{cx, 316.0f + bob};
 
-        RenderUtils::drawFilledCircle(renderer, {cx, 318.0f}, 56.0f, p.accentColor, 48);
-        RenderUtils::drawCircleOutline(renderer, {cx, 318.0f}, 56.0f, p.accentColor, 185, 32);
-        textures.drawCharacterSprite(renderer, ids[i], eqSkin, pos, 108.0f, 108.0f, 0.0, false, 255);
-        drawText(renderer, p.name, static_cast<int>(cx), 388, {78, 62, 54, 255}, 2, true);
-        drawText(renderer, eqSkin > 0 ? Cosmetics::getSkinInfo(ids[i], eqSkin).name : p.weaponLabel,
-                 static_cast<int>(cx), 420, eqSkin > 0 ? SDL_Color{196, 128, 22, 255} : SDL_Color{130, 112, 100, 255}, 1, true);
+        RenderUtils::drawFilledCircle(renderer, {cx, 318.0f}, 44.0f, p.accentColor, 48);
+        RenderUtils::drawCircleOutline(renderer, {cx, 318.0f}, 44.0f, p.accentColor, 185, 28);
+        textures.drawCharacterSprite(renderer, cid, eqSkin, pos, 84.0f, 84.0f, 0.0, false, 255);
+        drawText(renderer, p.name, static_cast<int>(cx), 374, {78, 62, 54, 255}, 1, true);
+        drawText(renderer, eqSkin > 0 ? Cosmetics::getSkinInfo(cid, eqSkin).name : p.weaponLabel,
+                 static_cast<int>(cx), 398, eqSkin > 0 ? SDL_Color{196, 128, 22, 255} : SDL_Color{130, 112, 100, 255}, 1, true);
     }
 
     SDL_Rect startBtn = getStartButtonRect();
@@ -1028,11 +1026,18 @@ void UIManager::renderHowToPlay(SDL_Renderer* renderer,
 
 SDL_Rect UIManager::getCharacterCardRect(int index) const {
     const int cardW = 282;
-    const int cardH = 468;
+    const int cardH = 264;
     const int gap = 22;
-    const int totalW = 4 * cardW + 3 * gap;
-    const int startX = (Constants::SCREEN_WIDTH - totalW) / 2;
-    return {startX + index * (cardW + gap), 148, cardW, cardH};
+    if (index < 4) {
+        const int totalW = 4 * cardW + 3 * gap;
+        const int startX = (Constants::SCREEN_WIDTH - totalW) / 2;
+        return {startX + index * (cardW + gap), 134, cardW, cardH};
+    } else {
+        int col = index - 4;
+        const int totalW = 3 * cardW + 2 * gap;
+        const int startX = (Constants::SCREEN_WIDTH - totalW) / 2;
+        return {startX + col * (cardW + gap), 416, cardW, cardH};
+    }
 }
 
 bool UIManager::hitTestMenuCosmeticButton(Vec2 mousePos) const {
@@ -1049,10 +1054,10 @@ bool UIManager::hitTestCharSelectCosmeticButton(Vec2 mousePos) const {
 
 int UIManager::hitTestCharacterSkinArrow(Vec2 mousePos, int& outDelta) const {
     outDelta = 0;
-    for (int i = 0; i < 4; ++i) {
+    for (int i = 0; i < CHARACTER_COUNT; ++i) {
         SDL_Rect card = getCharacterCardRect(i);
-        SDL_Rect leftArr{card.x + 18, card.y + 190, 34, 28};
-        SDL_Rect rightArr{card.x + card.w - 52, card.y + 190, 34, 28};
+        SDL_Rect leftArr{card.x + 16, card.y + 138, 32, 26};
+        SDL_Rect rightArr{card.x + card.w - 48, card.y + 138, 32, 26};
         if (pointInRect(mousePos, leftArr)) {
             outDelta = -1;
             return i;
@@ -1066,7 +1071,7 @@ int UIManager::hitTestCharacterSkinArrow(Vec2 mousePos, int& outDelta) const {
 }
 
 int UIManager::hitTestCharacterCard(Vec2 mousePos) const {
-    for (int i = 0; i < 4; ++i) {
+    for (int i = 0; i < CHARACTER_COUNT; ++i) {
         if (pointInRect(mousePos, getCharacterCardRect(i))) {
             return i;
         }
@@ -1082,66 +1087,50 @@ void UIManager::renderCharacterSelect(SDL_Renderer* renderer,
     CozyThemeGuard guard(cozyTheme);
     drawMenuBackdrop(renderer, textures);
 
-    drawText(renderer, "選擇角色與造型", Constants::SCREEN_WIDTH / 2, 42, Constants::COLOR_REACTOR, 3, true);
-    drawText(renderer, "點擊卡片或按 [1~4] 選角進入大地圖  ｜  點卡片上 < > 可切換已擁有造型  ｜  [ESC] 返回主選單",
-             Constants::SCREEN_WIDTH / 2, 102, Constants::COLOR_TEXT_DIM, 1, true);
+    drawText(renderer, "選擇角色與造型（共 7 位夥伴）", Constants::SCREEN_WIDTH / 2, 34, Constants::COLOR_REACTOR, 3, true);
+    drawText(renderer, "點擊卡片或按 [1~7] 選角進入大地圖  ｜  點卡片上 < > 可切換已擁有造型  ｜  [ESC] 返回主選單",
+             Constants::SCREEN_WIDTH / 2, 92, Constants::COLOR_TEXT_DIM, 1, true);
 
     SDL_Rect shopBtn{Constants::SCREEN_WIDTH - 252, 36, 204, 42};
     drawButton(renderer, shopBtn, "造型＆表情商店 [T]", Constants::COLOR_ELECTRIC, pointInRect(mousePos, shopBtn), 1);
 
-    constexpr CharacterId ids[4] = {
-        CharacterId::CHIIKAWA, CharacterId::HACHIWARE, CharacterId::USAGI, CharacterId::MOMONGA
-    };
-
-    for (int i = 0; i < 4; ++i) {
-        CharacterProfile prof = getCharacterProfile(ids[i]);
-        int eqSkin = save.getEquippedSkin(ids[i]);
-        const SkinInfo& skinInfo = Cosmetics::getSkinInfo(ids[i], eqSkin);
+    for (int i = 0; i < CHARACTER_COUNT; ++i) {
+        CharacterId cid = static_cast<CharacterId>(i);
+        CharacterProfile prof = getCharacterProfile(cid);
+        int eqSkin = save.getEquippedSkin(cid);
+        const SkinInfo& skinInfo = Cosmetics::getSkinInfo(cid, eqSkin);
 
         SDL_Rect card = getCharacterCardRect(i);
         bool hover = pointInRect(mousePos, card);
-        drawPanel(renderer, card, prof.accentColor, hover, 230);
+        drawPanel(renderer, card, prof.accentColor, hover, 232);
 
         int cx = card.x + card.w / 2;
-        float bob = std::sin(menuTime * 3.5f + static_cast<float>(i) * 0.9f) * (hover ? 6.0f : 3.0f);
-        Vec2 avatarPos{static_cast<float>(cx), static_cast<float>(card.y + 84) + bob};
+        float bob = std::sin(menuTime * 3.5f + static_cast<float>(i) * 0.9f) * (hover ? 4.5f : 2.5f);
+        Vec2 avatarPos{static_cast<float>(cx), static_cast<float>(card.y + 52) + bob};
 
-        RenderUtils::drawFilledCircle(renderer, {static_cast<float>(cx), static_cast<float>(card.y + 86)},
-                                      hover ? 58.0f : 52.0f, prof.accentColor, hover ? 65 : 38);
-        RenderUtils::drawCircleOutline(renderer, {static_cast<float>(cx), static_cast<float>(card.y + 86)},
-                                       hover ? 58.0f : 52.0f, prof.accentColor, 210, 32);
+        RenderUtils::drawFilledCircle(renderer, {static_cast<float>(cx), static_cast<float>(card.y + 54)},
+                                      hover ? 42.0f : 38.0f, prof.accentColor, hover ? 65 : 42);
+        RenderUtils::drawCircleOutline(renderer, {static_cast<float>(cx), static_cast<float>(card.y + 54)},
+                                       hover ? 42.0f : 38.0f, prof.accentColor, 200, 28);
 
-        float sprSize = hover ? 118.0f : 108.0f;
-        textures.drawCharacterSprite(renderer, ids[i], eqSkin, avatarPos, sprSize, sprSize, 0.0, false, 255);
+        float sprSize = hover ? 82.0f : 76.0f;
+        textures.drawCharacterSprite(renderer, cid, eqSkin, avatarPos, sprSize, sprSize, 0.0, false, 255);
 
         std::ostringstream keyBadge;
         keyBadge << "[" << (i + 1) << "] " << prof.name;
-        drawText(renderer, keyBadge.str(), cx, card.y + 154, Constants::COLOR_WHITE, 2, true);
+        drawText(renderer, keyBadge.str(), cx, card.y + 102, Constants::COLOR_WHITE, 2, true);
 
-        // Inline Skin Switcher Bar (< Skin Name >) right on the Character Card!
-        SDL_Rect leftArr{card.x + 18, card.y + 190, 34, 28};
-        SDL_Rect rightArr{card.x + card.w - 52, card.y + 190, 34, 28};
+        // Inline Skin Switcher Bar (< Skin Name >)
+        SDL_Rect leftArr{card.x + 16, card.y + 138, 32, 26};
+        SDL_Rect rightArr{card.x + card.w - 48, card.y + 138, 32, 26};
         drawButton(renderer, leftArr, "<", Constants::COLOR_ELECTRIC, pointInRect(mousePos, leftArr), 1);
         drawButton(renderer, rightArr, ">", Constants::COLOR_ELECTRIC, pointInRect(mousePos, rightArr), 1);
-        drawText(renderer, skinInfo.name, cx, card.y + 195,
+        drawText(renderer, skinInfo.name, cx, card.y + 142,
                  eqSkin > 0 ? Constants::COLOR_ELECTRIC : prof.accentColor, 1, true);
 
-        int statLabelX = card.x + 32;
-        int statBarX = card.x + 118;
-        drawText(renderer, "火力輸出", statLabelX, card.y + 234, Constants::COLOR_TEXT_DIM, 1, false);
-        drawStatRow(renderer, statBarX, card.y + 240, prof.statOffense, 5, {245, 118, 92, 255}, true);
-
-        drawText(renderer, "機動速度", statLabelX, card.y + 260, Constants::COLOR_TEXT_DIM, 1, false);
-        drawStatRow(renderer, statBarX, card.y + 266, prof.statSpeed, 5, {235, 178, 52, 255}, true);
-
-        drawText(renderer, "守護能力", statLabelX, card.y + 286, Constants::COLOR_TEXT_DIM, 1, false);
-        drawStatRow(renderer, statBarX, card.y + 292, prof.statDefense, 5, {90, 185, 234, 255}, true);
-
-        drawText(renderer, "【被動天賦】", cx, card.y + 324, Constants::COLOR_TEXT_DIM, 1, true);
-        drawText(renderer, prof.passiveDesc, cx, card.y + 348, Constants::COLOR_WHITE, 1, true);
-
-        drawText(renderer, prof.skillName, cx, card.y + 388, prof.accentColor, 1, true);
-        drawText(renderer, prof.skillDesc, cx, card.y + 412, Constants::COLOR_WHITE, 1, true);
+        drawText(renderer, prof.passiveDesc, cx, card.y + 178, Constants::COLOR_TEXT_DIM, 1, true);
+        drawText(renderer, prof.skillName, cx, card.y + 206, prof.accentColor, 1, true);
+        drawText(renderer, prof.skillDesc, cx, card.y + 230, Constants::COLOR_WHITE, 1, true);
     }
 }
 
@@ -2005,7 +1994,7 @@ void UIManager::renderDuelEndScreen(SDL_Renderer* renderer,
 namespace {
 SDL_Rect getCosmeticBackRect() { return {48, 24, 176, 44}; }
 SDL_Rect getCosmeticTabRect(int tab) { return {Constants::SCREEN_WIDTH / 2 - 260 + tab * 270, 92, 250, 44}; }
-SDL_Rect getCosmeticCharTabRect(int idx) { return {Constants::SCREEN_WIDTH / 2 - 390 + idx * 200, 148, 180, 38}; }
+SDL_Rect getCosmeticCharTabRect(int idx) { return {76 + idx * 164, 148, 152, 38}; }
 SDL_Rect getCosmeticSkinCardRect(int idx) {
     int col = idx % 4;
     int row = idx / 4;
@@ -2033,7 +2022,7 @@ int UIManager::hitTestCosmeticTab(Vec2 mousePos) const {
 }
 
 int UIManager::hitTestCosmeticCharTab(Vec2 mousePos) const {
-    for (int i = 0; i < 4; ++i) {
+    for (int i = 0; i < CHARACTER_COUNT; ++i) {
         if (pointInRect(mousePos, getCosmeticCharTabRect(i))) return i;
     }
     return -1;
@@ -2093,14 +2082,12 @@ void UIManager::renderCosmeticShop(SDL_Renderer* renderer,
     }
 
     if (activeTab == 0) {
-        // Character Filter Sub-Tabs
-        constexpr CharacterId ids[4] = {
-            CharacterId::CHIIKAWA, CharacterId::HACHIWARE, CharacterId::USAGI, CharacterId::MOMONGA
-        };
-        for (int i = 0; i < 4; ++i) {
-            CharacterProfile p = getCharacterProfile(ids[i]);
+        // Character Filter Sub-Tabs (all 7 characters)
+        for (int i = 0; i < CHARACTER_COUNT; ++i) {
+            CharacterId cid = static_cast<CharacterId>(i);
+            CharacterProfile p = getCharacterProfile(cid);
             SDL_Rect r = getCosmeticCharTabRect(i);
-            bool active = (skinChar == ids[i]);
+            bool active = (skinChar == cid);
             drawButton(renderer, r, p.name, active ? p.accentColor : Constants::COLOR_TEXT_DIM,
                        active || pointInRect(mousePos, r), 1);
         }

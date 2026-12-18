@@ -25,11 +25,14 @@ bool TextureManager::init(SDL_Renderer* renderer) {
     loadTexture(renderer, "hachiware", "char_hachiware.png");
     loadTexture(renderer, "usagi",     "char_usagi.png");
     loadTexture(renderer, "momonga",   "char_momonga.png");
+    loadTexture(renderer, "rakko",     "char_rakko.png");
+    loadTexture(renderer, "kurimanju", "char_kurimanju.png");
+    loadTexture(renderer, "shisa",     "char_shisa.png");
     loadTexture(renderer, "arena_bg",  "arena_bg.png");
     loadTexture(renderer, "menu_bg",   "menu_bg.png");
 
     // Auto-load all registered character skin PNGs (optional so placeholder slots stay silent until art is dropped in)
-    for (int c = 0; c < 4; ++c) {
+    for (int c = 0; c < CHARACTER_COUNT; ++c) {
         const auto& skins = Cosmetics::getSkinsForCharacter(static_cast<CharacterId>(c));
         for (const auto& s : skins) {
             if (s.skinId > 0) {

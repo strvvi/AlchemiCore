@@ -32,14 +32,20 @@ void SaveManager::load(const std::string& path) {
                 if (in >> v) chapterBestScore[static_cast<size_t>(i)] = std::max(0, v);
             }
         } else if (key == "unlockedSkins") {
+            std::string rest;
+            std::getline(in, rest);
+            std::istringstream ls(rest);
             for (int c = 0; c < TOTAL_CHARS; ++c) {
                 uint32_t m = 1u;
-                if (in >> m) unlockedSkinsMask[static_cast<size_t>(c)] = (m | 1u);
+                if (ls >> m) unlockedSkinsMask[static_cast<size_t>(c)] = (m | 1u);
             }
         } else if (key == "equippedSkins") {
+            std::string rest;
+            std::getline(in, rest);
+            std::istringstream ls(rest);
             for (int c = 0; c < TOTAL_CHARS; ++c) {
                 int s = 0;
-                if (in >> s) {
+                if (ls >> s) {
                     CharacterId cid = static_cast<CharacterId>(c);
                     equippedSkin[static_cast<size_t>(c)] = isSkinUnlocked(cid, s) ? s : 0;
                 }
