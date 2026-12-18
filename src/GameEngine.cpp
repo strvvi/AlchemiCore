@@ -1234,7 +1234,7 @@ void GameEngine::handleEvents() {
                         audioManager.playSfx("buy");
                     } else if (cosmeticTab == 0) {
                         int cTab = uiManager.hitTestCosmeticCharTab(mouseLogicalPos);
-                        if (cTab >= 0 && cTab <= 3) {
+                        if (cTab >= 0 && cTab < CHARACTER_COUNT) {
                             cosmeticSkinChar = static_cast<CharacterId>(cTab);
                             cosmeticStatusMsg.clear();
                             audioManager.playSfx("buy");
