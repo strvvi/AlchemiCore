@@ -1998,7 +1998,12 @@ SDL_Rect getCosmeticCharTabRect(int idx) { return {76 + idx * 164, 148, 152, 38}
 SDL_Rect getCosmeticBulletCardRect(int idx) {
     return {64 + idx * 234, 218, 216, 260};
 }
-SDL_Rect getCosmeticSkinCardRect(int idx) {
+SDL_Rect getCosmeticSkinCardRect(int idx, int totalCount = 8) {
+    if (totalCount > 8) {
+        int col = idx % 5;
+        int row = idx / 5;
+        return {54 + col * 238, 204 + row * 224, 222, 206};
+    }
     int col = idx % 4;
     int row = idx / 4;
     return {78 + col * 286, 204 + row * 224, 266, 206};
@@ -2033,7 +2038,7 @@ int UIManager::hitTestCosmeticCharTab(Vec2 mousePos) const {
 
 int UIManager::hitTestCosmeticSkinCard(Vec2 mousePos, int count) const {
     for (int i = 0; i < count; ++i) {
-        if (pointInRect(mousePos, getCosmeticSkinCardRect(i))) return i;
+        if (pointInRect(mousePos, getCosmeticSkinCardRect(i, count))) return i;
     }
     return -1;
 }
@@ -2107,7 +2112,7 @@ void UIManager::renderCosmeticShop(SDL_Renderer* renderer,
         int eqSkin = save.getEquippedSkin(skinChar);
         for (int i = 0; i < static_cast<int>(skins.size()); ++i) {
             const SkinInfo& sk = skins[static_cast<size_t>(i)];
-            SDL_Rect card = getCosmeticSkinCardRect(i);
+            SDL_Rect card = getCosmeticSkinCardRect(i, static_cast<int>(skins.size()));
             bool owned = save.isSkinUnlocked(skinChar, sk.skinId);
             bool equipped = (eqSkin == sk.skinId);
             bool affordable = (save.getStarCoins() >= sk.price);

@@ -71,7 +71,7 @@ struct ActiveEmoteBubble {
 
 namespace Cosmetics {
 
-static constexpr int MAX_SKINS_PER_CHAR = 8; // 0 (default) + up to 7 purchasable skins
+static constexpr int MAX_SKINS_PER_CHAR = 10; // 0 (default) + up to 9 purchasable skins
 static constexpr int TOTAL_EMOTES = 8;
 static constexpr int EMOTE_SLOTS = 4;        // Hotkeys 5 / 6 / 7 / 8
 
@@ -79,13 +79,13 @@ inline const std::vector<SkinInfo>& getSkinsForCharacter(CharacterId id) {
     static const std::vector<SkinInfo> chiikawaSkins = {
         {CharacterId::CHIIKAWA, 0, "chiikawa",       "char_chiikawa.png",        "經典吉伊",   0,   {255, 140, 175, 255}, "經典造型（無額外加成）",             0.00f, 0.00f, 0.00f, 0.00f, 0.00f,  0.0f},
         {CharacterId::CHIIKAWA, 1, "chiikawa_skin1", "skins/chiikawa_skin1.png", "聖誕吉伊",   150, {255, 95, 95, 255},   "生命上限 +25｜攻擊力 +5%",           0.05f, 0.00f, 0.00f, 0.00f, 0.00f, 25.0f},
-        {CharacterId::CHIIKAWA, 2, "chiikawa_skin2", "skins/chiikawa_skin2.png", "造型欄位 2", 140, {255, 215, 120, 255}, "攻擊力 +6%｜反應範圍 +8%",           0.06f, 0.00f, 0.00f, 0.00f, 0.08f,  0.0f},
+        {CharacterId::CHIIKAWA, 2, "chiikawa_skin2", "skins/chiikawa_skin2.png", "狸貓吉伊",   160, {185, 130, 82, 255},  "攻擊力 +6%｜反應範圍 +8%",           0.06f, 0.00f, 0.00f, 0.00f, 0.08f,  0.0f},
         {CharacterId::CHIIKAWA, 3, "chiikawa_skin3", "skins/chiikawa_skin3.png", "造型欄位 3", 180, {150, 220, 255, 255}, "攻擊力 +8%｜生命上限 +25",           0.08f, 0.00f, 0.00f, 0.00f, 0.00f, 25.0f},
     };
     static const std::vector<SkinInfo> hachiwareSkins = {
         {CharacterId::HACHIWARE, 0, "hachiware",       "char_hachiware.png",        "經典小八",   0,   {95, 185, 255, 255},  "經典造型（無額外加成）",             0.00f, 0.00f, 0.00f, 0.00f, 0.00f,  0.0f},
         {CharacterId::HACHIWARE, 1, "hachiware_skin1", "skins/hachiware_skin1.png", "聖誕小八",   150, {255, 95, 95, 255},   "反應範圍 +10%｜生命上限 +20",        0.00f, 0.00f, 0.00f, 0.00f, 0.10f, 20.0f},
-        {CharacterId::HACHIWARE, 2, "hachiware_skin2", "skins/hachiware_skin2.png", "造型欄位 2", 140, {255, 185, 110, 255}, "攻擊力 +6%｜冷卻 -6%",               0.06f, 0.00f, 0.06f, 0.00f, 0.00f,  0.0f},
+        {CharacterId::HACHIWARE, 2, "hachiware_skin2", "skins/hachiware_skin2.png", "狸貓小八",   160, {185, 130, 82, 255},  "攻擊力 +6%｜冷卻 -6%",               0.06f, 0.00f, 0.06f, 0.00f, 0.00f,  0.0f},
         {CharacterId::HACHIWARE, 3, "hachiware_skin3", "skins/hachiware_skin3.png", "造型欄位 3", 180, {180, 155, 255, 255}, "攻擊力 +8%｜暴擊 +6%｜範圍 +8%",     0.08f, 0.00f, 0.00f, 0.06f, 0.08f,  0.0f},
     };
     static const std::vector<SkinInfo> usagiSkins = {
@@ -97,6 +97,7 @@ inline const std::vector<SkinInfo>& getSkinsForCharacter(CharacterId id) {
         {CharacterId::USAGI, 5, "usagi_skin5", "skins/usagi_skin5.png", "魔法烏薩奇",   220, {255, 200, 75, 255},  "攻擊 +8%｜暴擊 +8%｜範圍 +10%",      0.08f, 0.00f, 0.00f, 0.08f, 0.10f,  0.0f},
         {CharacterId::USAGI, 6, "usagi_skin6", "skins/usagi_skin6.png", "草帽巫師兔",   200, {125, 205, 105, 255}, "攻擊 +8%｜冷卻 -8%｜範圍 +8%",       0.08f, 0.00f, 0.08f, 0.00f, 0.08f,  0.0f},
         {CharacterId::USAGI, 7, "usagi_skin7", "skins/usagi_skin7.png", "雷射眼睡衣兔", 250, {255, 215, 65, 255},  "攻擊力 +12%｜暴擊率 +10%",           0.12f, 0.00f, 0.00f, 0.10f, 0.00f,  0.0f},
+        {CharacterId::USAGI, 8, "usagi_skin8", "skins/usagi_skin8.png", "狸貓烏薩奇",   160, {185, 130, 82, 255},  "攻擊 +8%｜移速 +6%｜冷卻 -6%",       0.08f, 0.06f, 0.06f, 0.00f, 0.00f,  0.0f},
     };
     static const std::vector<SkinInfo> momongaSkins = {
         {CharacterId::MOMONGA, 0, "momonga",       "char_momonga.png",        "經典小桃",     0,   {155, 225, 255, 255}, "經典造型（無額外加成）",             0.00f, 0.00f, 0.00f, 0.00f, 0.00f,  0.0f},
