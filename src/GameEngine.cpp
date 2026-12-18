@@ -1282,6 +1282,13 @@ void GameEngine::handleEvents() {
                             if (ok && !config.smokeTest) saveManager.save();
                             audioManager.playSfx(ok ? "buy" : "hit");
                         }
+                    } else if (cosmeticTab == 3) {
+                        int mIdx = uiManager.hitTestCosmeticMonsterCard(mouseLogicalPos);
+                        if (mIdx >= 0) {
+                            bool ok = saveManager.buyMonsterSkin(mIdx, cosmeticStatusMsg);
+                            if (ok && !config.smokeTest) saveManager.save();
+                            audioManager.playSfx(ok ? "buy" : "hit");
+                        }
                     }
                 } else if (state == GameState::SHOP) {
                     int itemIdx = uiManager.hitTestShopItemCard(mouseLogicalPos);
@@ -2264,8 +2271,13 @@ void GameEngine::render() {
     particles.renderGroundEffects(renderer);
     reactor.render(renderer);
 
+    Enemy::setMonsterSkinConfig(&textureManager, saveManager.getEnabledMonsterSkinsMask());
     for (const auto& enemy : enemies) {
-        if (enemy && enemy->isAlive()) enemy->render(renderer);
+        if (enemy && enemy->isAlive()) {
+            if (!enemy->renderMonsterSkinOverride(renderer)) {
+                enemy->render(renderer);
+            }
+        }
     }
     for (const auto& proj : projectiles) {
         if (proj && proj->isAlive()) proj->renderWithTexture(renderer, textureManager);

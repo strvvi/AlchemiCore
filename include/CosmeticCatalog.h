@@ -43,6 +43,16 @@ struct BulletSkinInfo {
     SDL_Color accentColor{90, 185, 234, 255};
 };
 
+struct MonsterSkinInfo {
+    int monsterSkinId = 0;          // 0..7
+    const char* spriteKey = "";     // TextureManager key (e.g. "monster_goblin")
+    const char* filename = "";      // Relative to assets/sprites/ (e.g. "monsters/monster_goblin.png")
+    const char* name = "";          // Display name in Traditional Chinese
+    const char* targetDesc = "";    // Which enemies this skin replaces
+    int price = 0;                  // Price in Star Coins (★G)
+    SDL_Color accentColor{145, 200, 110, 255};
+};
+
 struct ActiveEmoteBubble {
     int emoteId = -1;
     float timer = 0.0f;
@@ -187,6 +197,45 @@ inline const BulletSkinInfo& getBulletSkinInfo(int bulletId) {
         return list[static_cast<size_t>(bulletId)];
     }
     return list[0];
+}
+
+static constexpr int TOTAL_MONSTER_SKINS = 8;
+
+inline const std::vector<MonsterSkinInfo>& getAllMonsterSkins() {
+    static const std::vector<MonsterSkinInfo> monsters = {
+        {0, "monster_goblin",      "monsters/monster_goblin.png",      "哥布林小兵",   "替換：疾速 / 分裂史萊姆", 120, {135, 205, 115, 255}},
+        {1, "monster_beetle",      "monsters/monster_beetle.png",      "討伐小甲蟲",   "替換：護盾 / 抗性史萊姆", 130, {175, 130, 95, 255}},
+        {2, "monster_siren",       "monsters/monster_siren.png",       "海妖人魚",     "替換：治癒 / 增益 / 吐痰怪", 150, {225, 105, 105, 255}},
+        {3, "monster_witch",       "monsters/monster_witch.png",       "森林山姥",     "替換：狙擊 / 毒徑怪",     160, {115, 145, 105, 255}},
+        {4, "monster_chimera",     "monsters/monster_chimera.png",     "紅面奇美拉",   "替換：衝刺 / 閃現怪",     170, {235, 95, 110, 255}},
+        {5, "monster_elephant",    "monsters/monster_elephant.png",    "惡夢大象",     "替換：重力 / 自爆怪",     180, {125, 135, 150, 255}},
+        {6, "monster_yellowbeast", "monsters/monster_yellowbeast.png", "黃毛大怪獸",   "替換：重裝巨坦史萊姆",    200, {245, 210, 85, 255}},
+        {7, "monster_anoko",       "monsters/monster_anoko.png",       "那孩子 Boss",  "替換：章節大 Boss",       260, {245, 165, 140, 255}},
+    };
+    return monsters;
+}
+
+inline const MonsterSkinInfo& getMonsterSkinInfo(int monsterSkinId) {
+    const auto& list = getAllMonsterSkins();
+    if (monsterSkinId >= 0 && monsterSkinId < static_cast<int>(list.size())) {
+        return list[static_cast<size_t>(monsterSkinId)];
+    }
+    return list[0];
+}
+
+// Returns the monsterSkinId (0..7) mapped to a given Enemy::getTypeName(), or -1 if none.
+inline int getMonsterSkinIdForEnemyType(const char* typeName) {
+    if (!typeName) return -1;
+    std::string t(typeName);
+    if (t == "FastSlime" || t == "SplitSlime") return 0;
+    if (t == "ShieldSlime" || t == "ElementalWardSlime") return 1;
+    if (t == "HealerSlime" || t == "BufferSlime" || t == "SpitterSlime") return 2;
+    if (t == "SniperSlime" || t == "TrailSlime") return 3;
+    if (t == "DasherSlime" || t == "BlinkSlime") return 4;
+    if (t == "GravitySlime" || t == "BomberSlime") return 5;
+    if (t == "TankSlime") return 6;
+    if (t == "BossSlime") return 7;
+    return -1;
 }
 
 } // namespace Cosmetics

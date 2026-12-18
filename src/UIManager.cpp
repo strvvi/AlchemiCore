@@ -1993,10 +1993,15 @@ void UIManager::renderDuelEndScreen(SDL_Renderer* renderer,
 
 namespace {
 SDL_Rect getCosmeticBackRect() { return {48, 24, 176, 44}; }
-SDL_Rect getCosmeticTabRect(int tab) { return {Constants::SCREEN_WIDTH / 2 - 385 + tab * 265, 92, 240, 44}; }
+SDL_Rect getCosmeticTabRect(int tab) { return {Constants::SCREEN_WIDTH / 2 - 470 + tab * 240, 92, 220, 44}; }
 SDL_Rect getCosmeticCharTabRect(int idx) { return {76 + idx * 164, 148, 152, 38}; }
 SDL_Rect getCosmeticBulletCardRect(int idx) {
     return {64 + idx * 234, 218, 216, 260};
+}
+SDL_Rect getCosmeticMonsterCardRect(int idx) {
+    int col = idx % 4;
+    int row = idx / 4;
+    return {78 + col * 286, 168 + row * 240, 266, 224};
 }
 SDL_Rect getCosmeticSkinCardRect(int idx, int totalCount = 8) {
     if (totalCount > 8) {
@@ -2023,7 +2028,7 @@ bool UIManager::hitTestCosmeticBackButton(Vec2 mousePos) const {
 }
 
 int UIManager::hitTestCosmeticTab(Vec2 mousePos) const {
-    for (int t = 0; t < 3; ++t) {
+    for (int t = 0; t < 4; ++t) {
         if (pointInRect(mousePos, getCosmeticTabRect(t))) return t;
     }
     return -1;
@@ -2064,6 +2069,13 @@ int UIManager::hitTestCosmeticBulletCard(Vec2 mousePos) const {
     return -1;
 }
 
+int UIManager::hitTestCosmeticMonsterCard(Vec2 mousePos) const {
+    for (int i = 0; i < Cosmetics::TOTAL_MONSTER_SKINS; ++i) {
+        if (pointInRect(mousePos, getCosmeticMonsterCardRect(i))) return i;
+    }
+    return -1;
+}
+
 void UIManager::renderCosmeticShop(SDL_Renderer* renderer,
                                    const TextureManager& textures,
                                    const SaveManager& save,
@@ -2087,13 +2099,13 @@ void UIManager::renderCosmeticShop(SDL_Renderer* renderer,
     drawText(renderer, "持有星光幣：" + std::to_string(save.getStarCoins()) + " ★G",
              coinBox.x + coinBox.w / 2, coinBox.y + 13, Constants::COLOR_ELECTRIC, 1, true);
 
-    // Main Tabs: [1] 角色造型  |  [2] 快捷表情  |  [3] 個性子彈
-    const char* tabNames[3] = {"角色造型商店", "快捷表情 (5~8鍵)", "個性子彈商店"};
-    for (int t = 0; t < 3; ++t) {
+    // Main Tabs: [1] 角色造型  |  [2] 快捷表情  |  [3] 個性子彈  |  [4] 怪物造型
+    const char* tabNames[4] = {"角色造型商店", "快捷表情 (5~8鍵)", "個性子彈商店", "怪物造型商店"};
+    for (int t = 0; t < 4; ++t) {
         SDL_Rect r = getCosmeticTabRect(t);
         bool active = (activeTab == t);
         SDL_Color col = active ? Constants::COLOR_REACTOR : Constants::COLOR_TEXT_DIM;
-        drawButton(renderer, r, tabNames[t], col, active || pointInRect(mousePos, r), 2);
+        drawButton(renderer, r, tabNames[t], col, active || pointInRect(mousePos, r), 1);
     }
 
     if (activeTab == 0) {
@@ -2218,7 +2230,7 @@ void UIManager::renderCosmeticShop(SDL_Renderer* renderer,
                            Constants::COLOR_REACTOR, hover, 1);
             }
         }
-    } else {
+    } else if (activeTab == 2) {
         // Tab 2: Custom Bullet Skins (spinning live preview with elemental halo!)
         const auto& bullets = Cosmetics::getAllBulletSkins();
         int eqBullet = save.getEquippedBullet();
@@ -2263,6 +2275,43 @@ void UIManager::renderCosmeticShop(SDL_Renderer* renderer,
                            hover && affordable, 1);
             }
         }
+    } else if (activeTab == 3) {
+        // Monster Skins Grid (8 cards in 4x2)
+        const auto& monsters = Cosmetics::getAllMonsterSkins();
+        for (int i = 0; i < static_cast<int>(monsters.size()); ++i) {
+            const MonsterSkinInfo& ms = monsters[static_cast<size_t>(i)];
+            SDL_Rect card = getCosmeticMonsterCardRect(i);
+            bool owned = save.isMonsterSkinUnlocked(ms.monsterSkinId);
+            bool enabled = save.isMonsterSkinEnabled(ms.monsterSkinId);
+            bool hover = pointInRect(mousePos, card);
+            bool affordable = (save.getStarCoins() >= ms.price);
+
+            SDL_Color border = enabled ? Constants::COLOR_ACID
+                                       : (owned ? ms.accentColor : Constants::COLOR_TEXT_DIM);
+            drawPanel(renderer, card, border, hover, 232);
+
+            Vec2 center{static_cast<float>(card.x + card.w / 2), static_cast<float>(card.y + 68)};
+            float bob = std::sin(menuTime * 3.0f + static_cast<float>(i) * 0.7f) * 3.5f;
+            if (textures.get(ms.spriteKey)) {
+                textures.drawSprite(renderer, ms.spriteKey, {center.x, center.y + bob}, 102.0f, 102.0f, 0.0, false, 255);
+            } else {
+                RenderUtils::drawFilledCircle(renderer, center, 36.0f, ms.accentColor, 200);
+            }
+
+            drawText(renderer, ms.name, card.x + card.w / 2, card.y + 124, Constants::COLOR_WHITE, 1, true);
+            drawText(renderer, ms.targetDesc, card.x + card.w / 2, card.y + 150, Constants::COLOR_TEXT_DIM, 0, true);
+
+            SDL_Rect actBtn{card.x + 22, card.y + 180, card.w - 44, 30};
+            if (enabled) {
+                drawButton(renderer, actBtn, "★ 已啟用（點擊關閉）", Constants::COLOR_ACID, hover, 0);
+            } else if (owned) {
+                drawButton(renderer, actBtn, "已擁有（點擊啟用）", Constants::COLOR_REACTOR, hover, 0);
+            } else {
+                drawButton(renderer, actBtn, "購買 " + std::to_string(ms.price) + " ★G",
+                           affordable ? Constants::COLOR_ELECTRIC : Constants::COLOR_TEXT_DIM,
+                           hover && affordable, 1);
+            }
+        }
     }
 
     // Bottom Status Bar
@@ -2271,7 +2320,9 @@ void UIManager::renderCosmeticShop(SDL_Renderer* renderer,
                ? "破關世界大地圖章節即可賺取永久星光幣 ★G！造型屬性全模式套用"
                : (activeTab == 1
                       ? "先點上方 [5]~[8] 欄位，再點下方表情即可替換！戰鬥中直接按 5 / 6 / 7 / 8 發送表情"
-                      : "個性子彈發射時會自動旋轉並保留火/水/雷/酸外圈光環，完全不影響元素判讀！"))
+                      : (activeTab == 2
+                             ? "個性子彈發射時會自動旋轉並保留火/水/雷/酸外圈光環，完全不影響元素判讀！"
+                             : "購買並啟用怪物造型後，戰鬥中對應的史萊姆與 Boss 將變身為討伐怪物！可隨時開關")))
         : statusMsg;
     drawText(renderer, foot, Constants::SCREEN_WIDTH / 2, Constants::SCREEN_HEIGHT - 44,
              statusMsg.empty() ? Constants::COLOR_TEXT_DIM : Constants::COLOR_ELECTRIC, 1, true);

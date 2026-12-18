@@ -222,7 +222,8 @@ public:
     int hitTestCosmeticSkinCard(Vec2 mousePos, int count) const; // 0..count-1 or -1
     int hitTestCosmeticEmoteSlot(Vec2 mousePos) const;  // 0..3 or -1
     int hitTestCosmeticEmoteCard(Vec2 mousePos) const;  // 0..7 or -1
-    int hitTestCosmeticBulletCard(Vec2 mousePos) const; // 0..4 or -1
+    int hitTestCosmeticBulletCard(Vec2 mousePos) const;
+    int hitTestCosmeticMonsterCard(Vec2 mousePos) const; // 0..4 or -1
     int hitTestShopItemCard(Vec2 mousePos) const;    // 0..5 or -1
     int hitTestClutchItemCard(Vec2 mousePos) const;  // 0..2 or -1
     bool hitTestSellClutchButton(Vec2 mousePos) const;

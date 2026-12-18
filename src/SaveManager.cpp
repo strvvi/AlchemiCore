@@ -66,6 +66,12 @@ void SaveManager::load(const std::string& path) {
         } else if (key == "equippedBullet") {
             int b = 0;
             if (in >> b) equippedBullet = isBulletUnlocked(b) ? b : 0;
+        } else if (key == "unlockedMonsterSkins") {
+            uint32_t m = 0u;
+            if (in >> m) unlockedMonsterSkinsMask = m;
+        } else if (key == "enabledMonsterSkins") {
+            uint32_t m = 0u;
+            if (in >> m) enabledMonsterSkinsMask = (m & unlockedMonsterSkinsMask);
         }
     }
 }
@@ -93,6 +99,8 @@ void SaveManager::save(const std::string& path) const {
     out << "\n";
     out << "unlockedBullets " << unlockedBulletsMask << "\n";
     out << "equippedBullet " << equippedBullet << "\n";
+    out << "unlockedMonsterSkins " << unlockedMonsterSkinsMask << "\n";
+    out << "enabledMonsterSkins " << enabledMonsterSkinsMask << "\n";
 }
 
 ChapterClearReward SaveManager::recordChapterClear(int chapterNum, float reactorHpRatio, int score) {
@@ -279,6 +287,53 @@ bool SaveManager::buyBullet(int bulletId, std::string& outMsg) {
     unlockedBulletsMask |= (1u << bulletId);
     equippedBullet = bulletId;
     outMsg = std::string("已購買並裝備「") + info.name + "」！";
+    return true;
+}
+
+bool SaveManager::isMonsterSkinUnlocked(int monsterSkinId) const {
+    if (monsterSkinId < 0 || monsterSkinId >= Cosmetics::TOTAL_MONSTER_SKINS) return false;
+    return (unlockedMonsterSkinsMask & (1u << monsterSkinId)) != 0u;
+}
+
+bool SaveManager::isMonsterSkinEnabled(int monsterSkinId) const {
+    if (!isMonsterSkinUnlocked(monsterSkinId)) return false;
+    return (enabledMonsterSkinsMask & (1u << monsterSkinId)) != 0u;
+}
+
+bool SaveManager::toggleMonsterSkin(int monsterSkinId, std::string& outMsg) {
+    if (!isMonsterSkinUnlocked(monsterSkinId)) {
+        outMsg = "尚未解鎖此怪物造型";
+        return false;
+    }
+    const auto& info = Cosmetics::getMonsterSkinInfo(monsterSkinId);
+    uint32_t bit = (1u << monsterSkinId);
+    if ((enabledMonsterSkinsMask & bit) != 0u) {
+        enabledMonsterSkinsMask &= ~bit;
+        outMsg = std::string("已關閉「") + info.name + "」（恢復原本史萊姆外觀）";
+    } else {
+        enabledMonsterSkinsMask |= bit;
+        outMsg = std::string("已啟用「") + info.name + "」！";
+    }
+    return true;
+}
+
+bool SaveManager::buyMonsterSkin(int monsterSkinId, std::string& outMsg) {
+    if (monsterSkinId < 0 || monsterSkinId >= Cosmetics::TOTAL_MONSTER_SKINS) {
+        outMsg = "無效的怪物造型編號";
+        return false;
+    }
+    if (isMonsterSkinUnlocked(monsterSkinId)) {
+        return toggleMonsterSkin(monsterSkinId, outMsg);
+    }
+    const auto& info = Cosmetics::getMonsterSkinInfo(monsterSkinId);
+    if (starCoins < info.price) {
+        outMsg = "星光幣不足！需要 " + std::to_string(info.price) + " ★G";
+        return false;
+    }
+    starCoins -= info.price;
+    unlockedMonsterSkinsMask |= (1u << monsterSkinId);
+    enabledMonsterSkinsMask |= (1u << monsterSkinId);
+    outMsg = std::string("已購買並啟用「") + info.name + "」！";
     return true;
 }
 

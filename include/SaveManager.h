@@ -56,6 +56,13 @@ public:
     bool equipBullet(int bulletId);
     bool buyBullet(int bulletId, std::string& outMsg);
 
+    // Monster Skin Ownership & Per-Skin Enable/Disable Toggle
+    bool isMonsterSkinUnlocked(int monsterSkinId) const;
+    bool isMonsterSkinEnabled(int monsterSkinId) const;
+    uint32_t getEnabledMonsterSkinsMask() const { return enabledMonsterSkinsMask; }
+    bool toggleMonsterSkin(int monsterSkinId, std::string& outMsg);
+    bool buyMonsterSkin(int monsterSkinId, std::string& outMsg);
+
     static bool runSelfTest();
 
 private:
@@ -71,4 +78,6 @@ private:
     std::array<int, Cosmetics::EMOTE_SLOTS> equippedEmotes{0, 1, 2, 3};
     uint32_t unlockedBulletsMask = 1u;   // Bullet 0 (Classic orb) unlocked by default
     int equippedBullet = 0;
+    uint32_t unlockedMonsterSkinsMask = 0u; // All 8 monster skins purchasable
+    uint32_t enabledMonsterSkinsMask = 0u;  // Per-skin active toggle mask
 };

@@ -50,6 +50,10 @@ bool TextureManager::init(SDL_Renderer* renderer) {
             loadTexture(renderer, b.spriteKey, b.filename, true);
         }
     }
+    // Auto-load all registered monster skin PNGs
+    for (const auto& m : Cosmetics::getAllMonsterSkins()) {
+        loadTexture(renderer, m.spriteKey, m.filename, true);
+    }
 
     return true;
 }

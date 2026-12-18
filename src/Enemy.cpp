@@ -1,6 +1,8 @@
 #include "Enemy.h"
 #include "Constants.h"
+#include "CosmeticCatalog.h"
 #include "RenderUtils.h"
+#include "TextureManager.h"
 
 #include <algorithm>
 #include <cmath>
@@ -9,6 +11,13 @@
 namespace {
 constexpr float PI = 3.14159265358979323846f;
 constexpr Vec2 REACTOR_POS{Constants::CENTER_X, Constants::CENTER_Y};
+const TextureManager* g_monsterSkinTexMgr = nullptr;
+uint32_t g_enabledMonsterSkinsMask = 0u;
+}
+
+void Enemy::setMonsterSkinConfig(const TextureManager* texMgr, uint32_t enabledMask) {
+    g_monsterSkinTexMgr = texMgr;
+    g_enabledMonsterSkinsMask = enabledMask;
 }
 
 Enemy::Enemy(Vec2 startPos, float r, float maxHpVal, float spd, float contactDmg, int scoreVal, int goldVal)
@@ -87,6 +96,38 @@ void Enemy::update(float dt) {
 void Enemy::render(SDL_Renderer* renderer) const {
     RenderUtils::drawFilledCircle(renderer, pos, radius, {180, 90, 200, 255}, 240);
     renderStatusOverlays(renderer);
+}
+
+bool Enemy::renderMonsterSkinOverride(SDL_Renderer* renderer) const {
+    if (!g_monsterSkinTexMgr || g_enabledMonsterSkinsMask == 0u) return false;
+    int skinId = Cosmetics::getMonsterSkinIdForEnemyType(getTypeName());
+    if (skinId < 0 || (g_enabledMonsterSkinsMask & (1u << skinId)) == 0u) return false;
+    const auto& info = Cosmetics::getMonsterSkinInfo(skinId);
+    if (!g_monsterSkinTexMgr->get(info.spriteKey)) return false;
+
+    // Ground shadow
+    RenderUtils::drawFilledCircle(renderer, {pos.x, pos.y + radius * 0.72f}, radius * 0.78f, {20, 25, 35, 255}, 85);
+
+    // Subtle bouncy walk animation + gentle tilt
+    float bob = std::sin(animTimer * 7.5f) * (isBoss() ? 4.0f : 2.5f);
+    double tiltDeg = std::sin(animTimer * 6.0f) * (isBoss() ? 3.5 : 6.0);
+    float drawSize = radius * (isBoss() ? 2.45f : 2.55f);
+    bool flipH = (vel.x < -8.0f);
+
+    g_monsterSkinTexMgr->drawSprite(renderer, info.spriteKey,
+                                    {pos.x, pos.y + bob}, drawSize, drawSize,
+                                    tiltDeg, flipH, 255);
+
+    // Hit-flash ring & Boss enraged ring
+    if (hitFlashTimer > 0.0f) {
+        RenderUtils::drawFilledCircle(renderer, {pos.x, pos.y + bob}, radius * 0.92f, Constants::COLOR_WHITE, 125);
+    }
+    if (isBoss() && isEnraged()) {
+        RenderUtils::drawCircleOutline(renderer, {pos.x, pos.y + bob}, radius + 9.0f, Constants::COLOR_DANGER, 230, 28);
+    }
+
+    renderStatusOverlays(renderer);
+    return true;
 }
 
 void Enemy::renderStatusOverlays(SDL_Renderer* renderer) const {

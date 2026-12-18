@@ -4,8 +4,11 @@
 #include "GameObject.h"
 #include "Projectile.h"
 #include <cmath>
+#include <cstdint>
 #include <functional>
 #include <memory>
+
+class TextureManager;
 
 class Enemy : public GameObject {
 public:
@@ -23,6 +26,8 @@ public:
 
     void update(float dt) override;
     void render(SDL_Renderer* renderer) const override;
+    bool renderMonsterSkinOverride(SDL_Renderer* renderer) const;
+    static void setMonsterSkinConfig(const TextureManager* texMgr, uint32_t enabledMask);
 
     // Returns true if this damage killed the enemy
     virtual bool takeDamage(float amount, bool isReactionDamage);

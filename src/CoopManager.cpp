@@ -1457,7 +1457,13 @@ void CoopManager::render(SDL_Renderer* renderer, const TextureManager& textures,
     reactor.render(renderer);
 
     if (isHost) {
-        for (const auto& e : enemies) if (e && e->isAlive()) e->render(renderer);
+        for (const auto& e : enemies) {
+            if (e && e->isAlive()) {
+                if (!e->renderMonsterSkinOverride(renderer)) {
+                    e->render(renderer);
+                }
+            }
+        }
         for (const auto& pr : projectiles) if (pr && pr->isAlive()) pr->render(renderer);
         for (const auto& pu : powerUps) if (pu && pu->isAlive()) pu->render(renderer);
     } else {
