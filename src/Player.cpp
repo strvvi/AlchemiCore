@@ -280,7 +280,7 @@ bool Player::tryFire(std::vector<std::unique_ptr<Projectile>>& outProjectiles) {
         float a = baseAngle + offset;
         Vec2 dir{std::cos(a), std::sin(a)};
         outProjectiles.push_back(std::make_unique<Projectile>(muzzle, dir, currentElement, dmg,
-                                                              Constants::PROJECTILE_SPEED, false, isCrit));
+                                                              Constants::PROJECTILE_SPEED, false, isCrit, bulletSkinId));
     }
     return true;
 }

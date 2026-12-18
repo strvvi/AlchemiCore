@@ -28,6 +28,8 @@ public:
     void setCharacter(CharacterId id);
     void setSkin(int id);
     int getSkinId() const { return skinId; }
+    void setBulletSkin(int id) { bulletSkinId = id; }
+    int getBulletSkinId() const { return bulletSkinId; }
     std::string getSkinSpriteKey() const { return Cosmetics::getSkinSpriteKey(profile.id, skinId); }
 
     void triggerEmote(int emoteId, float duration = 2.6f) { emoteBubble.trigger(emoteId, duration); }
@@ -109,6 +111,7 @@ private:
 
     CharacterProfile profile;
     int skinId = 0;
+    int bulletSkinId = 0;
     ActiveEmoteBubble emoteBubble;
     ElementType currentElement = ElementType::FIRE;
     Vec2 moveInput{0.0f, 0.0f};

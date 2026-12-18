@@ -60,6 +60,12 @@ void SaveManager::load(const std::string& path) {
                     equippedEmotes[static_cast<size_t>(i)] = isEmoteUnlocked(e) ? e : i;
                 }
             }
+        } else if (key == "unlockedBullets") {
+            uint32_t m = 1u;
+            if (in >> m) unlockedBulletsMask = (m | 1u);
+        } else if (key == "equippedBullet") {
+            int b = 0;
+            if (in >> b) equippedBullet = isBulletUnlocked(b) ? b : 0;
         }
     }
 }
@@ -85,6 +91,8 @@ void SaveManager::save(const std::string& path) const {
     out << "equippedEmotes";
     for (int e : equippedEmotes) out << " " << e;
     out << "\n";
+    out << "unlockedBullets " << unlockedBulletsMask << "\n";
+    out << "equippedBullet " << equippedBullet << "\n";
 }
 
 ChapterClearReward SaveManager::recordChapterClear(int chapterNum, float reactorHpRatio, int score) {
@@ -237,6 +245,40 @@ bool SaveManager::buyEmote(int emoteId, std::string& outMsg) {
     starCoins -= info.price;
     unlockedEmotesMask |= (1u << emoteId);
     outMsg = std::string("已解鎖表情「") + info.name + "」！可裝備至 5~8 快捷鍵";
+    return true;
+}
+
+bool SaveManager::isBulletUnlocked(int bulletId) const {
+    if (bulletId < 0 || bulletId >= Cosmetics::TOTAL_BULLET_SKINS) return false;
+    if (bulletId == 0) return true;
+    return (unlockedBulletsMask & (1u << bulletId)) != 0u;
+}
+
+bool SaveManager::equipBullet(int bulletId) {
+    if (!isBulletUnlocked(bulletId)) return false;
+    equippedBullet = bulletId;
+    return true;
+}
+
+bool SaveManager::buyBullet(int bulletId, std::string& outMsg) {
+    if (bulletId < 0 || bulletId >= Cosmetics::TOTAL_BULLET_SKINS) {
+        outMsg = "無效的子彈編號";
+        return false;
+    }
+    const auto& info = Cosmetics::getBulletSkinInfo(bulletId);
+    if (isBulletUnlocked(bulletId)) {
+        equipBullet(bulletId);
+        outMsg = std::string("已切換子彈造型「") + info.name + "」！";
+        return true;
+    }
+    if (starCoins < info.price) {
+        outMsg = "星光幣不足！需要 " + std::to_string(info.price) + " ★G";
+        return false;
+    }
+    starCoins -= info.price;
+    unlockedBulletsMask |= (1u << bulletId);
+    equippedBullet = bulletId;
+    outMsg = std::string("已購買並裝備「") + info.name + "」！";
     return true;
 }
 

@@ -34,6 +34,15 @@ struct EmoteInfo {
     SDL_Color accentColor{255, 215, 75, 255};
 };
 
+struct BulletSkinInfo {
+    int bulletId = 0;               // 0 = Classic elemental orb, 1..4 = Custom bullet sprites
+    const char* spriteKey = "";     // TextureManager key (e.g. "bullet_1")
+    const char* filename = "";      // Relative to assets/sprites/ (e.g. "bullets/bullet_1.png")
+    const char* name = "";          // Display name in Traditional Chinese
+    int price = 0;                  // Price in Star Coins (★G)
+    SDL_Color accentColor{90, 185, 234, 255};
+};
+
 struct ActiveEmoteBubble {
     int emoteId = -1;
     float timer = 0.0f;
@@ -153,6 +162,27 @@ inline const EmoteInfo& getEmoteInfo(int emoteId) {
     const auto& list = getAllEmotes();
     if (emoteId >= 0 && emoteId < static_cast<int>(list.size())) {
         return list[static_cast<size_t>(emoteId)];
+    }
+    return list[0];
+}
+
+static constexpr int TOTAL_BULLET_SKINS = 5;
+
+inline const std::vector<BulletSkinInfo>& getAllBulletSkins() {
+    static const std::vector<BulletSkinInfo> bullets = {
+        {0, "",         "",                     "經典元素球",   0,   {90, 185, 234, 255}},
+        {1, "bullet_1", "bullets/bullet_1.png", "倒立烏薩奇彈", 100, {255, 205, 75, 255}},
+        {2, "bullet_2", "bullets/bullet_2.png", "花枝烏薩奇彈", 120, {255, 155, 175, 255}},
+        {3, "bullet_3", "bullets/bullet_3.png", "奇蹟星星彈",   140, {255, 220, 65, 255}},
+        {4, "bullet_4", "bullets/bullet_4.png", "甲蟲吉伊彈",   160, {185, 135, 90, 255}},
+    };
+    return bullets;
+}
+
+inline const BulletSkinInfo& getBulletSkinInfo(int bulletId) {
+    const auto& list = getAllBulletSkins();
+    if (bulletId >= 0 && bulletId < static_cast<int>(list.size())) {
+        return list[static_cast<size_t>(bulletId)];
     }
     return list[0];
 }

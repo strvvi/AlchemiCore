@@ -44,6 +44,12 @@ bool TextureManager::init(SDL_Renderer* renderer) {
     for (const auto& em : Cosmetics::getAllEmotes()) {
         loadTexture(renderer, em.spriteKey, em.filename, true);
     }
+    // Auto-load all registered custom bullet skin PNGs
+    for (const auto& b : Cosmetics::getAllBulletSkins()) {
+        if (b.bulletId > 0) {
+            loadTexture(renderer, b.spriteKey, b.filename, true);
+        }
+    }
 
     return true;
 }

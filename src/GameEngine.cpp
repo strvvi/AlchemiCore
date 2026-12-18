@@ -412,6 +412,7 @@ void GameEngine::startNewRun(CharacterId charId, int chapterNum) {
     selectedWorldChapter = std::clamp(chapterNum, 1, WaveManager::MAX_CHAPTERS);
     player.setCharacter(charId);
     player.setSkin(saveManager.getEquippedSkin(charId));
+    player.setBulletSkin(saveManager.getEquippedBullet());
     resetGame(); // Every chapter starts fresh with 0 equipment & 0 combat gold!
     shopManager.setChapterCapScaling(selectedWorldChapter);
     waveManager.startChapter(selectedWorldChapter);
@@ -985,6 +986,10 @@ int GameEngine::run() {
             cosmeticTab = 1;
             render();
             saveScreenshotIfRequested("ui_cosmetic_emotes.png");
+
+            cosmeticTab = 2;
+            render();
+            saveScreenshotIfRequested("ui_cosmetic_bullets.png");
         }
         const auto& rs = reactionSystem.getStats();
         std::cout << "[SmokeTest] Passed | Frames=" << frameCount
@@ -1247,7 +1252,7 @@ void GameEngine::handleEvents() {
                                 audioManager.playSfx(ok ? "buy" : "hit");
                             }
                         }
-                    } else {
+                    } else if (cosmeticTab == 1) {
                         int slotIdx = uiManager.hitTestCosmeticEmoteSlot(mouseLogicalPos);
                         int emIdx = uiManager.hitTestCosmeticEmoteCard(mouseLogicalPos);
                         if (slotIdx >= 0) {
@@ -1269,6 +1274,13 @@ void GameEngine::handleEvents() {
                                 }
                                 audioManager.playSfx(ok ? "buy" : "hit");
                             }
+                        }
+                    } else if (cosmeticTab == 2) {
+                        int bIdx = uiManager.hitTestCosmeticBulletCard(mouseLogicalPos);
+                        if (bIdx >= 0) {
+                            bool ok = saveManager.buyBullet(bIdx, cosmeticStatusMsg);
+                            if (ok && !config.smokeTest) saveManager.save();
+                            audioManager.playSfx(ok ? "buy" : "hit");
                         }
                     }
                 } else if (state == GameState::SHOP) {
@@ -2256,7 +2268,7 @@ void GameEngine::render() {
         if (enemy && enemy->isAlive()) enemy->render(renderer);
     }
     for (const auto& proj : projectiles) {
-        if (proj && proj->isAlive()) proj->render(renderer);
+        if (proj && proj->isAlive()) proj->renderWithTexture(renderer, textureManager);
     }
     for (const auto& pu : powerUps) {
         if (pu && pu->isAlive()) pu->render(renderer);

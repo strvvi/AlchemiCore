@@ -1993,8 +1993,11 @@ void UIManager::renderDuelEndScreen(SDL_Renderer* renderer,
 
 namespace {
 SDL_Rect getCosmeticBackRect() { return {48, 24, 176, 44}; }
-SDL_Rect getCosmeticTabRect(int tab) { return {Constants::SCREEN_WIDTH / 2 - 260 + tab * 270, 92, 250, 44}; }
+SDL_Rect getCosmeticTabRect(int tab) { return {Constants::SCREEN_WIDTH / 2 - 385 + tab * 265, 92, 240, 44}; }
 SDL_Rect getCosmeticCharTabRect(int idx) { return {76 + idx * 164, 148, 152, 38}; }
+SDL_Rect getCosmeticBulletCardRect(int idx) {
+    return {64 + idx * 234, 218, 216, 260};
+}
 SDL_Rect getCosmeticSkinCardRect(int idx) {
     int col = idx % 4;
     int row = idx / 4;
@@ -2015,7 +2018,7 @@ bool UIManager::hitTestCosmeticBackButton(Vec2 mousePos) const {
 }
 
 int UIManager::hitTestCosmeticTab(Vec2 mousePos) const {
-    for (int t = 0; t < 2; ++t) {
+    for (int t = 0; t < 3; ++t) {
         if (pointInRect(mousePos, getCosmeticTabRect(t))) return t;
     }
     return -1;
@@ -2049,6 +2052,13 @@ int UIManager::hitTestCosmeticEmoteCard(Vec2 mousePos) const {
     return -1;
 }
 
+int UIManager::hitTestCosmeticBulletCard(Vec2 mousePos) const {
+    for (int i = 0; i < Cosmetics::TOTAL_BULLET_SKINS; ++i) {
+        if (pointInRect(mousePos, getCosmeticBulletCardRect(i))) return i;
+    }
+    return -1;
+}
+
 void UIManager::renderCosmeticShop(SDL_Renderer* renderer,
                                    const TextureManager& textures,
                                    const SaveManager& save,
@@ -2072,9 +2082,9 @@ void UIManager::renderCosmeticShop(SDL_Renderer* renderer,
     drawText(renderer, "持有星光幣：" + std::to_string(save.getStarCoins()) + " ★G",
              coinBox.x + coinBox.w / 2, coinBox.y + 13, Constants::COLOR_ELECTRIC, 1, true);
 
-    // Main Tabs: [1] 角色造型  |  [2] 快捷表情
-    const char* tabNames[2] = {"角色造型商店", "快捷表情 (5~8鍵)"};
-    for (int t = 0; t < 2; ++t) {
+    // Main Tabs: [1] 角色造型  |  [2] 快捷表情  |  [3] 個性子彈
+    const char* tabNames[3] = {"角色造型商店", "快捷表情 (5~8鍵)", "個性子彈商店"};
+    for (int t = 0; t < 3; ++t) {
         SDL_Rect r = getCosmeticTabRect(t);
         bool active = (activeTab == t);
         SDL_Color col = active ? Constants::COLOR_REACTOR : Constants::COLOR_TEXT_DIM;
@@ -2142,7 +2152,7 @@ void UIManager::renderCosmeticShop(SDL_Renderer* renderer,
                            hover && affordable, 1);
             }
         }
-    } else {
+    } else if (activeTab == 1) {
         // Tab 1: Emote Hotkey Slots (5 / 6 / 7 / 8)
         for (int s = 0; s < Cosmetics::EMOTE_SLOTS; ++s) {
             SDL_Rect r = getCosmeticEmoteSlotRect(s);
@@ -2203,13 +2213,60 @@ void UIManager::renderCosmeticShop(SDL_Renderer* renderer,
                            Constants::COLOR_REACTOR, hover, 1);
             }
         }
+    } else {
+        // Tab 2: Custom Bullet Skins (spinning live preview with elemental halo!)
+        const auto& bullets = Cosmetics::getAllBulletSkins();
+        int eqBullet = save.getEquippedBullet();
+        for (int i = 0; i < static_cast<int>(bullets.size()); ++i) {
+            const BulletSkinInfo& b = bullets[static_cast<size_t>(i)];
+            SDL_Rect card = getCosmeticBulletCardRect(i);
+            bool owned = save.isBulletUnlocked(b.bulletId);
+            bool equipped = (eqBullet == b.bulletId);
+            bool affordable = (save.getStarCoins() >= b.price);
+            bool hover = pointInRect(mousePos, card);
+
+            SDL_Color border = equipped ? Constants::COLOR_ACID
+                             : (owned ? Constants::COLOR_REACTOR
+                             : (affordable ? Constants::COLOR_ELECTRIC : Constants::COLOR_TEXT_DIM));
+            drawPanel(renderer, card, border, hover, 234);
+
+            int cx = card.x + card.w / 2;
+            Vec2 previewPos{static_cast<float>(cx), static_cast<float>(card.y + 92)};
+            RenderUtils::drawFilledCircle(renderer, previewPos, 46.0f, b.accentColor, 48);
+            RenderUtils::drawCircleOutline(renderer, previewPos, 46.0f, b.accentColor, 200, 28);
+
+            if (b.bulletId > 0 && textures.has(b.spriteKey)) {
+                double spin = static_cast<double>(menuTime * 90.0f);
+                textures.drawSprite(renderer, b.spriteKey, previewPos, 76.0f, 76.0f, spin, false, 255);
+            } else {
+                RenderUtils::drawFilledCircle(renderer, previewPos, 24.0f, Constants::COLOR_REACTOR, 240);
+                RenderUtils::drawFilledCircle(renderer, previewPos, 11.0f, Constants::COLOR_WHITE, 235);
+            }
+
+            drawText(renderer, b.name, cx, card.y + 156, Constants::COLOR_WHITE, 2, true);
+            drawText(renderer, b.bulletId == 0 ? "預設發光元素彈" : "發射時附帶元素光環與旋轉",
+                     cx, card.y + 186, Constants::COLOR_TEXT_DIM, 1, true);
+
+            SDL_Rect actBtn{card.x + 20, card.y + 216, card.w - 40, 30};
+            if (equipped) {
+                drawButton(renderer, actBtn, "★ 使用中", Constants::COLOR_ACID, false, 1);
+            } else if (owned) {
+                drawButton(renderer, actBtn, "點擊裝備", Constants::COLOR_REACTOR, hover, 1);
+            } else {
+                drawButton(renderer, actBtn, "購買 " + std::to_string(b.price) + " ★G",
+                           affordable ? Constants::COLOR_ELECTRIC : Constants::COLOR_TEXT_DIM,
+                           hover && affordable, 1);
+            }
+        }
     }
 
     // Bottom Status Bar
     std::string foot = statusMsg.empty()
         ? (activeTab == 0
-               ? "破關世界大地圖章節即可賺取永久星光幣 ★G！之後補上其他角色 PNG 圖檔會自動顯示"
-               : "先點上方 [5]~[8] 欄位，再點下方表情即可替換！戰鬥中直接按 5 / 6 / 7 / 8 發送表情")
+               ? "破關世界大地圖章節即可賺取永久星光幣 ★G！造型屬性全模式套用"
+               : (activeTab == 1
+                      ? "先點上方 [5]~[8] 欄位，再點下方表情即可替換！戰鬥中直接按 5 / 6 / 7 / 8 發送表情"
+                      : "個性子彈發射時會自動旋轉並保留火/水/雷/酸外圈光環，完全不影響元素判讀！"))
         : statusMsg;
     drawText(renderer, foot, Constants::SCREEN_WIDTH / 2, Constants::SCREEN_HEIGHT - 44,
              statusMsg.empty() ? Constants::COLOR_TEXT_DIM : Constants::COLOR_ELECTRIC, 1, true);

@@ -50,6 +50,12 @@ public:
     bool equipEmoteToSlot(int slotIndex, int emoteId);
     bool buyEmote(int emoteId, std::string& outMsg);
 
+    // Custom Bullet Skin Ownership & Equipping
+    bool isBulletUnlocked(int bulletId) const;
+    int getEquippedBullet() const { return equippedBullet; }
+    bool equipBullet(int bulletId);
+    bool buyBullet(int bulletId, std::string& outMsg);
+
     static bool runSelfTest();
 
 private:
@@ -63,4 +69,6 @@ private:
     std::array<int, TOTAL_CHARS> equippedSkin{0, 0, 0, 0, 0, 0, 0};
     uint32_t unlockedEmotesMask = 0x0Fu; // Emotes 0..3 unlocked by default
     std::array<int, Cosmetics::EMOTE_SLOTS> equippedEmotes{0, 1, 2, 3};
+    uint32_t unlockedBulletsMask = 1u;   // Bullet 0 (Classic orb) unlocked by default
+    int equippedBullet = 0;
 };
