@@ -105,20 +105,21 @@ inline const std::vector<SkinInfo>& getSkinsForCharacter(CharacterId id) {
         {CharacterId::MOMONGA, 2, "momonga_skin2", "skins/momonga_skin2.png", "夏威夷小桃",   140, {120, 215, 145, 255}, "移動速度 +8%｜攻擊 +5%",             0.05f, 0.08f, 0.00f, 0.00f, 0.00f,  0.0f},
         {CharacterId::MOMONGA, 3, "momonga_skin3", "skins/momonga_skin3.png", "暗黑魔法小桃", 180, {165, 145, 215, 255}, "攻擊 +8%｜暴擊 +6%｜冷卻 -6%",       0.08f, 0.00f, 0.06f, 0.06f, 0.00f,  0.0f},
         {CharacterId::MOMONGA, 4, "momonga_skin4", "skins/momonga_skin4.png", "毛球睡袋小桃", 120, {180, 230, 255, 255}, "生命上限 +25｜移速 +5%",             0.00f, 0.05f, 0.00f, 0.00f, 0.00f, 25.0f},
+        {CharacterId::MOMONGA, 5, "momonga_skin5", "skins/momonga_skin5.png", "狸貓小桃",     160, {185, 130, 82, 255},  "攻擊 +6%｜移速 +6%｜冷卻 -6%",       0.06f, 0.06f, 0.06f, 0.00f, 0.00f,  0.0f},
     };
 
     static const std::vector<SkinInfo> rakkoSkins = {
         {CharacterId::RAKKO, 0, "rakko",       "char_rakko.png",        "經典海獺師傅", 0,   {235, 185, 85, 255},  "經典造型（無額外加成）",             0.00f, 0.00f, 0.00f, 0.00f, 0.00f,  0.0f},
-        {CharacterId::RAKKO, 1, "rakko_skin1", "skins/rakko_skin1.png", "造型欄位 1",   140, {255, 205, 95, 255},  "暴擊率 +8%｜攻擊力 +6%",             0.06f, 0.00f, 0.00f, 0.08f, 0.00f,  0.0f},
+        {CharacterId::RAKKO, 1, "rakko_skin1", "skins/rakko_skin1.png", "狸貓海獺師傅", 160, {185, 130, 82, 255},  "暴擊率 +8%｜攻擊力 +6%",             0.06f, 0.00f, 0.00f, 0.08f, 0.00f,  0.0f},
     };
     static const std::vector<SkinInfo> kurimanjuSkins = {
         {CharacterId::KURIMANJU, 0, "kurimanju",       "char_kurimanju.png",        "經典栗子饅頭", 0,   {185, 130, 88, 255},  "經典造型（無額外加成）",             0.00f, 0.00f, 0.00f, 0.00f, 0.00f,  0.0f},
-        {CharacterId::KURIMANJU, 1, "kurimanju_skin1", "skins/kurimanju_skin1.png", "造型欄位 1",   140, {140, 205, 130, 255}, "生命上限 +25｜冷卻 -6%",             0.00f, 0.00f, 0.06f, 0.00f, 0.00f, 25.0f},
+        {CharacterId::KURIMANJU, 1, "kurimanju_skin1", "skins/kurimanju_skin1.png", "狸貓栗子饅頭", 160, {185, 130, 82, 255},  "生命上限 +25｜冷卻 -6%",             0.00f, 0.00f, 0.06f, 0.00f, 0.00f, 25.0f},
     };
     static const std::vector<SkinInfo> shisaSkins = {
         {CharacterId::SHISA, 0, "shisa",       "char_shisa.png",        "經典獅薩",   0,   {245, 145, 78, 255},  "經典造型（無額外加成）",             0.00f, 0.00f, 0.00f, 0.00f, 0.00f,  0.0f},
         {CharacterId::SHISA, 1, "shisa_skin1", "skins/shisa_skin1.png", "鎧甲獅薩",   150, {210, 195, 110, 255}, "生命上限 +25｜攻擊力 +6%",           0.06f, 0.00f, 0.00f, 0.00f, 0.00f, 25.0f},
-        {CharacterId::SHISA, 2, "shisa_skin2", "skins/shisa_skin2.png", "造型欄位 2", 180, {255, 165, 85, 255},  "攻擊 +8%｜反應範圍 +10%",            0.08f, 0.00f, 0.00f, 0.00f, 0.10f,  0.0f},
+        {CharacterId::SHISA, 2, "shisa_skin2", "skins/shisa_skin2.png", "狸貓獅薩",   160, {185, 130, 82, 255},  "攻擊 +8%｜反應範圍 +10%",            0.08f, 0.00f, 0.00f, 0.00f, 0.10f,  0.0f},
     };
 
     switch (id) {
