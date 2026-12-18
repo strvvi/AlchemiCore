@@ -235,6 +235,16 @@ void Enemy::applyVulnerable(float duration) {
 }
 
 void Enemy::applyKnockback(Vec2 impulse) {
+    if (isBoss()) {
+        // Bosses have high knockback tenacity (80% resistance) and capped knockback velocity
+        knockbackVel += impulse * 0.20f;
+        float lenSq = knockbackVel.lengthSq();
+        constexpr float MAX_BOSS_KB = 140.0f;
+        if (lenSq > MAX_BOSS_KB * MAX_BOSS_KB) {
+            knockbackVel = knockbackVel * (MAX_BOSS_KB / std::sqrt(lenSq));
+        }
+        return;
+    }
     knockbackVel += impulse;
 }
 
@@ -1044,6 +1054,10 @@ void BossSlime::update(float dt) {
         }
         pos += vel * dt;
     }
+
+    // Keep Boss inside the arena so knockback can never push it off-screen
+    pos.x = std::clamp(pos.x, 48.0f, static_cast<float>(Constants::SCREEN_WIDTH) - 48.0f);
+    pos.y = std::clamp(pos.y, 48.0f, static_cast<float>(Constants::SCREEN_HEIGHT) - 48.0f);
 
     // 1) Phase 1+2: 3-Way Fan Sniper Volley aimed at Player / Reactor!
     if (projectileCallback) {
