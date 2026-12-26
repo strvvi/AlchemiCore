@@ -1,6 +1,7 @@
 #pragma once
 
 #include "AudioManager.h"
+#include "BotBridge.h"
 #include "CharacterProfile.h"
 #include "CoopManager.h"
 #include "DuelManager.h"
@@ -47,6 +48,8 @@ public:
 
 private:
     void handleEvents();
+    void updateBotBridge(float dt);
+    std::string buildBotStateJson() const;
     void update(float dt);
     void render();
     void flushPendingAndCleanup();
@@ -150,6 +153,7 @@ private:
     DuelManager duelManager;
     CoopManager coopManager;
     NetworkManager networkManager;
+    BotBridge botBridge;
 
     std::vector<std::unique_ptr<Projectile>> projectiles;
     std::vector<std::unique_ptr<Projectile>> pendingProjectiles;

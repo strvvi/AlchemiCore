@@ -127,6 +127,7 @@ public:
     const std::vector<SteamCloud>& getSteamClouds() const { return steamClouds; }
     const std::vector<FloatingText>& getFloatingTexts() const { return floatingTexts; }
     std::vector<HazardZone>& getHazardZones() { return hazardZones; }
+    const std::vector<HazardZone>& getHazardZones() const { return hazardZones; }
 
 private:
     std::vector<Particle> particles;
