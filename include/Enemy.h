@@ -9,8 +9,11 @@
 #include <memory>
 
 class TextureManager;
+class ReactionSystem;
 
 class Enemy : public GameObject {
+    friend class ReactionSystem; // Grants ReactionSystem privileged access to protected elemental state
+
 public:
     using MinionSpawnCallback = std::function<void(std::unique_ptr<Enemy>)>;
     using ProjectileSpawnCallback = std::function<void(std::unique_ptr<Projectile>)>;

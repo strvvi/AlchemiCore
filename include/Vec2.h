@@ -1,6 +1,7 @@
 #pragma once
 
 #include <cmath>
+#include <ostream>
 
 struct Vec2 {
     float x = 0.0f;
@@ -39,6 +40,10 @@ struct Vec2 {
 
     static float dot(const Vec2& a, const Vec2& b) {
         return a.x * b.x + a.y * b.y;
+    }
+
+    friend std::ostream& operator<<(std::ostream& os, const Vec2& v) {
+        return os << '(' << v.x << ", " << v.y << ')';
     }
 };
 
